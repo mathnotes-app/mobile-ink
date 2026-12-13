@@ -63,6 +63,22 @@ export type InfiniteInkCanvasProps = {
    * while the canvas pans or zooms.
    */
   overlay?: ReactNode;
+  /**
+   * Append a blank page after a pen stroke on the last page. Defaults to
+   * true. When false, pages are added with `addPage` (e.g. from
+   * `onPullPastEnd`).
+   */
+  autoAppendPages?: boolean;
+  /**
+   * Fill the viewport width when it is wider than a page (e.g. a tablet in
+   * landscape). The fit scale is the rest scale for reset, rotation and
+   * `scrollToPage`. Never scales below 1x.
+   */
+  fitToWidth?: boolean;
+  /** Progress (0..1) of a finger drag past the end of the document. */
+  onPullPastEndProgress?: (progress: number) => void;
+  /** A drag past the end of the document was released at full progress. */
+  onPullPastEnd?: () => void;
   /** A short finger tap in untransformed viewport-content coordinates. */
   onContentTap?: (event: { nativeEvent: { locationX: number; locationY: number; isZoomableContentTap: true } }) => void;
   onReady?: () => void;

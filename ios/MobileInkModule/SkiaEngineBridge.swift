@@ -36,6 +36,12 @@ func cancelLasso(_ engine: OpaquePointer)
 func updateHoldShapePreview(_ engine: OpaquePointer, _ timestamp: Int64) -> Bool
 @_silgen_name("setHoldToShapeEnabled")
 func setHoldToShapeEnabled(_ engine: OpaquePointer, _ enabled: Bool)
+@_silgen_name("setRecordStrokeTimes")
+func setRecordStrokeTimes(_ engine: OpaquePointer, _ enabled: Bool)
+@_silgen_name("setInkPlayback")
+func setInkPlayback(_ engine: OpaquePointer, _ active: Bool, _ startMs: Int64, _ endMs: Int64, _ cursorMs: Int64)
+@_silgen_name("strokeTimeAt")
+func strokeTimeAt(_ engine: OpaquePointer, _ x: Float, _ y: Float, _ radius: Float) -> Int64
 @_silgen_name("setViewportMotionActive")
 func setViewportMotionActive(_ engine: OpaquePointer, _ active: Bool)
 @_silgen_name("warmCrayonTextures")

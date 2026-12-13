@@ -31,6 +31,7 @@ import {
   supportsInkDisplayAppearance,
   supportsHoldToShapeProp,
   supportsViewportMotionProp,
+  supportsInkTimingProps,
 } from "./native-ink-canvas/nativeModules";
 import type {
   NativeInkCanvasProps,
@@ -38,6 +39,7 @@ import type {
 } from "./native-ink-canvas/types";
 
 export type {
+  InkPlaybackWindow,
   NativeInkCanvasProps,
   NativeInkCanvasRef,
 } from "./native-ink-canvas/types";
@@ -126,6 +128,17 @@ export const NativeInkCanvas = forwardRef<
         MobileInkCanvasViewManager.reserveLayerOrder(node, (order: number | null) => {
           if (!Number.isSafeInteger(order) || !order || order < 1) reject(new Error('Unable to reserve an image layer'));
           else resolve(order);
+        });
+      });
+    },
+
+    strokeTimeAt: async (x: number, y: number, radius = 12): Promise<number | null> => {
+      const node = findNodeHandle(nativeRef.current);
+      if (!node || Platform.OS !== 'ios' || !MobileInkCanvasViewManager?.strokeTimeAt) return null;
+      if (![x, y, radius].every(Number.isFinite)) return null;
+      return new Promise((resolve) => {
+        MobileInkCanvasViewManager.strokeTimeAt(node, x, y, Math.max(1, radius), (time: number | null) => {
+          resolve(typeof time === 'number' && Number.isSafeInteger(time) && time > 0 ? time : null);
         });
       });
     },
@@ -636,6 +649,8 @@ export const NativeInkCanvas = forwardRef<
     drawingPolicy: props.drawingPolicy,
     ...(supportsHoldToShapeProp ? { holdToShapeEnabled: props.holdToShapeEnabled ?? true } : {}),
     ...(supportsViewportMotionProp ? { viewportMotionActive: props.viewportMotionActive ?? false } : {}),
+    ...(supportsInkTimingProps
+      ? { recordStrokeTimes: props.recordStrokeTimes ?? false, inkPlayback: props.inkPlayback ?? null } : {}),
     continuousDocument: props.continuousDocument ?? false,
     renderScale: props.renderScale ?? 1,
     renderViewportLeftRatio: props.renderViewportLeftRatio ?? 0,

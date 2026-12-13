@@ -385,6 +385,19 @@ void setHoldToShapeEnabled(void* engine, bool enabled) {
     if (engine) static_cast<SkiaDrawingEngine*>(engine)->setHoldToShapeEnabled(enabled);
 }
 
+void setRecordStrokeTimes(void* engine, bool enabled) {
+    if (engine) static_cast<SkiaDrawingEngine*>(engine)->setRecordStrokeTimes(enabled);
+}
+
+void setInkPlayback(void* engine, bool active, int64_t startMs, int64_t endMs, int64_t cursorMs) {
+    if (engine) static_cast<SkiaDrawingEngine*>(engine)->setInkPlayback(active, startMs, endMs, cursorMs);
+}
+
+int64_t strokeTimeAt(void* engine, float x, float y, float radius) {
+    if (!engine) return -1;
+    return static_cast<SkiaDrawingEngine*>(engine)->strokeTimeAt(x, y, radius);
+}
+
 void warmCrayonTextures() {
     nativedrawing::PathRenderer::warmCrayonTextures();
 }

@@ -1,10 +1,17 @@
 #include "DrawingTypes.h"
+#include <chrono>
 
 #include <cmath>
 
 #include <include/core/SkPathUtils.h>
 
 namespace nativedrawing {
+
+int64_t wallClockMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
 
 bool Stroke::hasVisiblePoints() const {
     if (erasedBy.empty()) {

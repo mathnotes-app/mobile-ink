@@ -65,6 +65,10 @@ struct Stroke {
     float originalAlphaMod = 1.0f; // Preserve original opacity modifier for consistent appearance
     std::string toolType = "pen"; // Tool type for specialized rendering (e.g., crayon needs texture)
     float pathLength = 0.0f;  // Cached total arc-length of the path
+    // Wall-clock time (ms since the Unix epoch) the stroke was started; 0 when
+    // unknown (ink written before stroke times were recorded). Lets hosts align
+    // ink with audio recorded alongside it.
+    int64_t createdAtMs = 0;
 
     // Per-stroke eraser data: circles that have erased portions of this stroke
     // These move WITH the stroke when selected/moved, ensuring pixel-perfect appearance
@@ -111,6 +115,12 @@ constexpr float kIdentityRenderScaleThreshold = 1.01f;
 // Undo applies the inverse of the operation in-place; redo applies it
 // forward. strokes_ is the canonical state between operations; the
 // history is just a sequence of "what happened."
+/** Current wall-clock time in ms since the Unix epoch. */
+int64_t wallClockMs();
+
+/** Ink drawn while dimmed during playback keeps this fraction of its alpha. */
+constexpr float kPlaybackDimAlpha = 0.18f;
+
 struct StrokeDelta {
     enum class Kind : uint8_t {
         AddStrokes,    // appended at end of strokes_ (touchEnded normal stroke, paste)

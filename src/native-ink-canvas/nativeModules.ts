@@ -45,6 +45,9 @@ export const supportsRenderBackendProp =
   );
 export const supportsHoldToShapeProp = !!mobileInkCanvasViewConfig?.NativeProps?.holdToShapeEnabled;
 export const supportsViewportMotionProp = !!mobileInkCanvasViewConfig?.NativeProps?.viewportMotionActive;
+/** Ink timing and playback are iOS-only for now; Android ignores these props. */
+export const supportsInkTimingProps = !!mobileInkCanvasViewConfig?.NativeProps?.recordStrokeTimes
+  && !!mobileInkCanvasViewConfig?.NativeProps?.inkPlayback;
 
 const backgroundConfig = Platform.OS === 'ios'
   ? UIManager.getViewManagerConfig('MobileInkBackgroundView') as { NativeProps?: Record<string, unknown> } | null

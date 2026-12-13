@@ -7,6 +7,13 @@ import type {
 } from "../benchmark";
 import type { NativeSelectionBounds } from "../types";
 
+/** Ink playback window, in wall-clock milliseconds since the epoch. */
+export interface InkPlaybackWindow {
+  startMs: number;
+  endMs: number;
+  cursorMs: number;
+}
+
 export interface NativeInkCanvasProps {
   style?: ViewStyle;
   onDrawingChange?: (event?: NativeSyntheticEvent<{ historyAction?: "undo" | "redo"; externalEdit?: { payload: string }; completedStrokeTool?: string }>) => void;
@@ -41,6 +48,13 @@ export interface NativeInkCanvasProps {
   holdToShapeEnabled?: boolean;
   /** Reuse cached ink at an approximate resolution while the viewport moves. */
   viewportMotionActive?: boolean;
+  /**
+   * Stamp strokes written while true with wall-clock time (ms since epoch), saved with the page.
+   * Off by default so ordinary ink never records when it was written. iOS only.
+   */
+  recordStrokeTimes?: boolean;
+  /** Dim timed strokes written after `cursorMs` within the window. `null` ends playback. iOS only. */
+  inkPlayback?: InkPlaybackWindow | null;
   /** iOS only: Fired when Apple Pencil barrel is double-tapped (2nd gen+) */
   onPencilDoubleTap?: (event: NativeSyntheticEvent<{ sequence: number; timestamp: number }>) => void;
 }
@@ -53,6 +67,8 @@ export interface NativeInkCanvasRef {
   /** Records an opaque overlay patch in the same bounded history as ink. */
   recordExternalEdit: (before: string, after: string) => Promise<boolean>;
   reserveLayerOrder: () => Promise<number>;
+  /** Wall-clock time of the timed stroke nearest a canvas point (in points), or null. iOS only. */
+  strokeTimeAt: (x: number, y: number, radius?: number) => Promise<number | null>;
   undo: () => void;
   redo: () => void;
   setTool: (toolType: string, width: number, color: string, eraserMode?: string) => void;

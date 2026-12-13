@@ -411,6 +411,36 @@ class MobileInkCanvasView: MTKView {
             if let engine = drawingEngine { setHoldToShapeEnabled(engine, holdToShapeEnabled); requestDisplay() }
         }
     }
+    /// Stamp new strokes with wall-clock time (used to sync ink with audio). Off by default so
+    /// ordinary ink never records when it was written.
+    var recordStrokeTimes = false {
+        didSet {
+            guard oldValue != recordStrokeTimes else { return }
+            if let engine = drawingEngine { setRecordStrokeTimes(engine, recordStrokeTimes) }
+        }
+    }
+    /// Playback window: timed strokes written after `cursorMs` (up to `endMs`) are dimmed.
+    var inkPlayback: (startMs: Int64, endMs: Int64, cursorMs: Int64)? {
+        didSet { applyInkPlayback() }
+    }
+
+    func applyInkPlayback() {
+        guard let engine = drawingEngine else { return }
+        if let playback = inkPlayback {
+            setInkPlayback(engine, true, playback.startMs, playback.endMs, playback.cursorMs)
+        } else {
+            setInkPlayback(engine, false, 0, 0, 0)
+        }
+        requestDisplay()
+    }
+
+    /// Wall-clock time of the timed stroke nearest a point in view coordinates, or nil.
+    func strokeTime(atViewPoint point: CGPoint, radius: CGFloat) -> Int64? {
+        guard let engine = drawingEngine else { return nil }
+        let time = strokeTimeAt(engine, Float(point.x * scaleX), Float(point.y * scaleY), Float(radius * max(scaleX, scaleY)))
+        return time >= 0 ? time : nil
+    }
+
     private var pendingViewportQualityRefresh: DispatchWorkItem?
     var viewportMotionActive = false {
         didSet {
@@ -2044,6 +2074,8 @@ class MobileInkCanvasView: MTKView {
 
         setHoldToShapeEnabled(engine, holdToShapeEnabled)
         setViewportMotionActive(engine, viewportMotionActive)
+        setRecordStrokeTimes(engine, recordStrokeTimes)
+        if inkPlayback != nil { applyInkPlayback() }
         applyPendingBackgroundType(to: engine)
         applyRenderViewportToEngine()
 

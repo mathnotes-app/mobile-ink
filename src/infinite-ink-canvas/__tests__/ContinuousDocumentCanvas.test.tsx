@@ -6,14 +6,19 @@ const mockLoad = jest.fn(async (_payloads: string[], _height: number) => true);
 const mockCapture = jest.fn(async (_count: number, _height: number) => ['first', 'second']);
 const mockClear = jest.fn();
 const mockRecordExternal = jest.fn(async () => true);
+const mockStrokeTimeAt = jest.fn(async (_x: number, _y: number, _radius?: number): Promise<number | null> => 1234);
 let mockProps: any;
 let mockViewportProps: any;
+let mockRestScale = 1;
+const mockSetTransform = jest.fn();
 jest.mock('react-native-gesture-handler', () => ({ GestureHandlerRootView: require('react-native').View }));
 jest.mock('../PageStack', () => ({ PageBackgrounds: () => null, PageBreaks: () => null }));
 jest.mock('../../ZoomableInkViewport', () => ({ __esModule: true,
   default: require('react').forwardRef((props: any, ref: any) => {
     mockViewportProps = props;
-    require('react').useImperativeHandle(ref, () => ({ setTransform: jest.fn() }));
+    require('react').useImperativeHandle(ref, () => ({ setTransform: mockSetTransform,
+      getRestScale: () => mockRestScale,
+      getTransform: () => ({ scale: mockRestScale, translateX: 0, translateY: 0, containerWidth: 1366, containerHeight: 1000 }) }));
     return <>{props.children}</>;
   }),
 }));
@@ -21,7 +26,8 @@ jest.mock('../../NativeInkCanvas', () => ({
   NativeInkCanvas: require('react').forwardRef((props: any, ref: any) => {
     mockProps = props;
     require('react').useImperativeHandle(ref, () => ({ loadDocument: mockLoad, captureDocument: mockCapture,
-      setTool: jest.fn(), clearDocumentPage: mockClear, recordExternalEdit: mockRecordExternal }));
+      setTool: jest.fn(), clearDocumentPage: mockClear, recordExternalEdit: mockRecordExternal,
+      strokeTimeAt: mockStrokeTimeAt }));
     require('react').useEffect(() => { props.onCanvasReady(); }, [props.onCanvasReady]);
     return null;
   }),
@@ -30,15 +36,15 @@ const data = { version: '1.0' as const, originalCanvasWidth: 600, pages: [
   { id: 'a', title: 'A', rotation: 0, data: '{"pages":{}}' },
   { id: 'b', title: 'B', rotation: 0, data: '{"pages":{}}' },
 ] };
-async function setup() {
+async function setup(extra: Partial<React.ComponentProps<typeof ContinuousDocumentCanvas>> = {}) {
   const ref = React.createRef<ContinuousDocumentCanvasRef>();
   const changed = jest.fn();
   const tree = render(<ContinuousDocumentCanvas ref={ref} initialData={data} pageHeight={1000}
-      onDrawingChange={changed} toolState={{ toolType: 'pen', width: 2, color: '#000000', eraserMode: 'pixel' }} />);
+      onDrawingChange={changed} toolState={{ toolType: 'pen', width: 2, color: '#000000', eraserMode: 'pixel' }} {...extra} />);
   await act(async () => {});
   return { ref, changed, tree: tree! };
 }
-beforeEach(() => { jest.clearAllMocks(); });
+beforeEach(() => { jest.clearAllMocks(); mockRestScale = 1; });
 it('forwards finger taps only when finger drawing is disabled', async () => {
   const onContentTap = jest.fn();
   const tool = { toolType: 'pen' as const, width: 2, color: '#000000', eraserMode: 'pixel' as const };
@@ -158,6 +164,44 @@ it('uses point coordinates for the drawing owner and native coordinates for page
   ref.current!.clearCurrentPage();
   expect(mockClear.mock.calls[0][0]).toBe(1);
   expect(mockClear.mock.calls[0][1]).toBe(1000 * require('react-native').PixelRatio.get());
+  tree.unmount();
+});
+
+it('jumps to a page at 1x exactly as before when not fitting width', async () => {
+  const { ref, tree } = await setup();
+  act(() => ref.current!.scrollToPage(1, false));
+  expect(mockSetTransform).toHaveBeenLastCalledWith({ scale: 1, translateX: 0, translateY: -(1000 + 16), animated: false });
+  tree.unmount();
+});
+
+it('jumps to a page at the fit-to-width rest scale with the page top at the top of the screen', async () => {
+  const { ref, tree } = await setup({ fitToWidth: true });
+  expect(mockViewportProps.fitContentWidth).toBe(true);
+  mockRestScale = 1.5;
+  act(() => ref.current!.scrollToPage(1, false));
+  const { scale, translateY } = mockSetTransform.mock.calls.at(-1)[0];
+  expect(scale).toBe(1.5);
+  // Content-frame y of page 2's top maps to screen y 0 around the centered origin.
+  const contentY = 16 + 1000;
+  expect((contentY - 500) * scale + 500 + translateY).toBeCloseTo(0);
+  tree.unmount();
+});
+
+it('does not append a page after writing on the last page when autoAppendPages is false', async () => {
+  const onPullPastEnd = jest.fn();
+  const onPullPastEndProgress = jest.fn();
+  const { ref, tree } = await setup({ autoAppendPages: false, onPullPastEnd, onPullPastEndProgress });
+  expect(mockViewportProps.onPullPastEnd).toBe(onPullPastEnd);
+  expect(mockViewportProps.onPullPastEndProgress).toBe(onPullPastEndProgress);
+  act(() => {
+    mockProps.onDrawingBegin({ nativeEvent: { x: 10, y: 1100 } });
+    mockProps.onDrawingChange();
+  });
+  mockCapture.mockResolvedValueOnce(['first', 'second']);
+  expect((await ref.current!.getNotebookData()).pages).toHaveLength(2);
+  await act(async () => { await ref.current!.addPage({ force: true, scroll: false }); });
+  mockCapture.mockResolvedValueOnce(['first', 'second', '{"pages":{}}']);
+  expect((await ref.current!.getNotebookData()).pages).toHaveLength(3);
   tree.unmount();
 });
 
@@ -291,5 +335,27 @@ it('excludes host overlay gestures from viewport panning while keeping blank mar
   await act(async () => {});
   expect(mockViewportProps.blockedTouchRects).toEqual(blockedTouchRects);
   expect(mockViewportProps.singleFingerPanBlocked).toBe(false);
+  tree.unmount();
+});
+
+it('keeps ink timing off by default and forwards recording and playback', async () => {
+  const { tree } = await setup();
+  expect(mockProps.recordStrokeTimes).toBe(false);
+  expect(mockProps.inkPlayback).toBeNull();
+  const playback = { startMs: 1000, endMs: 5000, cursorMs: 2500 };
+  tree.rerender(<ContinuousDocumentCanvas initialData={data} pageHeight={1000} recordInkTimes inkPlayback={playback}
+    toolState={{ toolType: 'pen', width: 2, color: '#000000', eraserMode: 'pixel' }} />);
+  expect(mockProps.recordStrokeTimes).toBe(true);
+  expect(mockProps.inkPlayback).toEqual(playback);
+  tree.unmount();
+});
+
+it('maps a page point to document coordinates when looking up a stroke time', async () => {
+  const { ref, tree } = await setup();
+  await expect(ref.current!.strokeTimeAt(1, 40, 25, 10)).resolves.toBe(1234);
+  expect(mockStrokeTimeAt).toHaveBeenCalledWith(40, 1025, 10);
+  await expect(ref.current!.strokeTimeAt(2, 40, 25)).resolves.toBeNull();
+  await expect(ref.current!.strokeTimeAt(-1, 40, 25)).resolves.toBeNull();
+  expect(mockStrokeTimeAt).toHaveBeenCalledTimes(1);
   tree.unmount();
 });

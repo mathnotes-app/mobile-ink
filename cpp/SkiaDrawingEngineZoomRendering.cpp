@@ -62,7 +62,8 @@ sk_sp<SkPicture> SkiaDrawingEngine::strokePicture(const Stroke& stroke, const Sk
     const float width = paint.getStrokeWidth();
     static_assert(sizeof(widthBits) == sizeof(width));
     std::memcpy(&widthBits, &width, sizeof(width));
-    const StrokePictureKey key{stroke.path.getGenerationID(), displayInkPaint(paint).getColor(), widthBits};
+    // The key's color includes alpha, so dimmed playback ink caches separately.
+    const StrokePictureKey key{stroke.path.getGenerationID(), strokeDisplayPaint(stroke, paint).getColor(), widthBits};
     const bool isPen = stroke.toolType == "pen";
     auto& cache = isPen ? penPictureCache_ : crayonPictureCache_;
     const size_t limit = isPen ? kMaxPenPictureCacheBytes : kMaxCrayonPictureCacheBytes;

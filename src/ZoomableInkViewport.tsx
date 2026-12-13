@@ -11,7 +11,10 @@ import type {
   ZoomableInkViewportRef,
 } from './zoomable-ink-viewport/types';
 import {
+  clampTranslation,
+  fitScaleForWidth,
   shouldLockHorizontalTranslation as shouldLockHorizontalTranslationForLayout,
+  translateYForContentY,
 } from './zoomable-ink-viewport/geometry';
 import { useViewportTransition } from './zoomable-ink-viewport/useViewportTransition';
 import { useZoomableViewportGestures } from './zoomable-ink-viewport/useZoomableViewportGestures';
@@ -60,6 +63,9 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       onTransformChange,
       transformNotificationMinIntervalMs = 16,
       onContentTap,
+      fitContentWidth = false,
+      onPullPastEndProgress,
+      onPullPastEnd,
     } = props;
 
     // Layout dimensions
@@ -135,34 +141,11 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
     const isClampingY = useSharedValue(false);
     const isMotionActive = useSharedValue(false);
     const lastTransformNotificationTs = useSharedValue(0);
-
-    const handleLayout = useCallback((event: LayoutChangeEvent) => {
-      const { width, height } = event.nativeEvent.layout;
-      const prevWidth = containerWidth.value;
-      const prevHeight = containerHeight.value;
-      containerWidth.value = width;
-      containerHeight.value = height;
-
-      // On orientation change, reset pan/zoom to defaults. A software keyboard
-      // can shrink the viewport height by several hundred pixels too, but it
-      // does not rotate the viewport: its width stays stable. Treating that as
-      // an orientation change recenters the document and hides the active text
-      // box behind the keyboard.
-      const isOrientationChange =
-        prevWidth > 0 &&
-        prevHeight > 0 &&
-        Math.abs(width - prevWidth) > 200 &&
-        Math.abs(height - prevHeight) > 200;
-      if (isOrientationChange) {
-        // Reset to initial state - CSS handles positioning (flex-start in landscape, center in portrait)
-        translateX.value = 0;
-        translateY.value = 0;
-        savedTranslateX.value = 0;
-        savedTranslateY.value = 0;
-        scale.value = 1;
-        savedScale.value = 1;
-      }
-    }, [containerWidth, containerHeight, translateX, translateY, savedTranslateX, savedTranslateY, scale, savedScale]);
+    // Scale that reset, rotation and resize return to (1 unless fitting
+    // width), with the container size it was computed for. Kept in JS: a JS
+    // write to a shared value reaches the UI runtime asynchronously, so reading
+    // it back in the same handler would still return the previous value.
+    const restLayout = React.useRef({ width: 0, height: 0, scale: 1 });
 
     const composedGesture = useZoomableViewportGestures({
       enabled,
@@ -206,6 +189,8 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       isClampingY,
       isMotionActive,
       lastTransformNotificationTs,
+      onPullPastEndProgress,
+      onPullPastEnd,
     });
 
     const applyTransition = useViewportTransition({
@@ -214,19 +199,82 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       isClampingX, isClampingY, isMotionActive,
     }, onMotionStateChange, onTransformChange);
 
+    /**
+     * Rest-scale transform placing content-frame y `contentY` at screen y
+     * `screenY`, within pan bounds. Reset uses (padding, padding): the
+     * document top, which is translateY 0 at 1x as before.
+     */
+    const restTransform = useCallback((contentY: number, screenY: number) => {
+      const { width, height, scale: rest } = restLayout.current;
+      const nextScale = Math.min(maxScale, Math.max(minScale, rest));
+      const rawY = translateYForContentY(contentY, nextScale, height, screenY);
+      const { y } = clampTranslation(0, rawY, nextScale, width, height,
+        contentWidth, contentHeight, contentPadding, isLandscape);
+      return { scale: nextScale, translateX: 0, translateY: y };
+    }, [contentHeight, contentPadding, contentWidth, isLandscape, maxScale, minScale]);
+
     const resetZoom = useCallback(() => {
-      applyTransition({ scale: 1, translateX: 0, translateY: 0 }, false);
-    }, [applyTransition]);
+      applyTransition(restTransform(contentPadding, contentPadding), false);
+    }, [applyTransition, contentPadding, restTransform]);
     const resetZoomAnimated = useCallback(() => {
-      applyTransition({ scale: 1, translateX: 0, translateY: 0 }, true);
-    }, [applyTransition]);
+      applyTransition(restTransform(contentPadding, contentPadding), true);
+    }, [applyTransition, contentPadding, restTransform]);
+
+    const handleLayout = useCallback((event: LayoutChangeEvent) => {
+      const { width, height } = event.nativeEvent.layout;
+      const { width: prevWidth, height: prevHeight, scale: prevRest } = restLayout.current;
+      const prevScale = scale.value;
+      const prevTranslateY = translateY.value;
+      const rest = fitContentWidth ? fitScaleForWidth(width, contentWidth, contentPadding) : 1;
+      restLayout.current = { width, height, scale: rest };
+      containerWidth.value = width;
+      containerHeight.value = height;
+
+      // On orientation change, reset pan/zoom to defaults. A software keyboard
+      // can shrink the viewport height by several hundred pixels too, but it
+      // does not rotate the viewport: its width stays stable. Treating that as
+      // an orientation change recenters the document and hides the active text
+      // box behind the keyboard.
+      const isOrientationChange =
+        prevWidth > 0 &&
+        prevHeight > 0 &&
+        Math.abs(width - prevWidth) > 200 &&
+        Math.abs(height - prevHeight) > 200;
+
+      if (!fitContentWidth) {
+        if (isOrientationChange) {
+          // Reset to initial state - CSS handles positioning (flex-start in landscape, center in portrait)
+          translateX.value = 0;
+          translateY.value = 0;
+          savedTranslateX.value = 0;
+          savedTranslateY.value = 0;
+          scale.value = 1;
+          savedScale.value = 1;
+        }
+        return;
+      }
+
+      if (prevWidth <= 0 || prevHeight <= 0) {
+        // First layout: start at the fit scale unless the host chose a zoom.
+        if (prevScale === 1 && rest !== 1) applyTransition(restTransform(contentPadding, contentPadding), false);
+        return;
+      }
+      const widthChanged = Math.abs(width - prevWidth) > 1;
+      const wasAtRest = Math.abs(prevScale - prevRest) < 0.01;
+      if (!widthChanged || (!wasAtRest && !isOrientationChange)) return;
+      // Re-fit (rotation, split view, window resize) and keep the content
+      // that was at the top of the screen there.
+      const topContentY = (0 - prevHeight / 2 - prevTranslateY) / prevScale + prevHeight / 2;
+      applyTransition(restTransform(Math.max(0, topContentY), 0), false);
+    }, [applyTransition, containerWidth, containerHeight, contentPadding, contentWidth, fitContentWidth,
+      restTransform, scale, translateX, translateY, savedTranslateX, savedTranslateY, savedScale]);
 
     const contentFrameStyle = useMemo(() => ({
       height: Math.max(0, contentHeight + contentPadding * 2),
     }), [contentHeight, contentPadding]);
 
     const isZoomed = useCallback(() => {
-      return scale.value > 1.05;
+      return scale.value > restLayout.current.scale * 1.05;
     }, [scale]);
 
     useImperativeHandle(ref, () => ({
@@ -234,6 +282,7 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       resetZoomAnimated,
       isZoomed,
       getScale: () => scale.value,
+      getRestScale: () => restLayout.current.scale,
       getTransform: () => ({
         scale: scale.value,
         translateX: translateX.value,

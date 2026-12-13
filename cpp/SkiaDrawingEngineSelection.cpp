@@ -175,7 +175,12 @@ void SkiaDrawingEngine::pasteSelection(float offsetX, float offsetY) {
 
     auto commit = [this](StrokeDelta&& d) { commitDelta(std::move(d)); };
     auto copies = copiedStrokes_;
-    for (auto& stroke : copies) stroke.layerOrder = reserveLayerOrder();
+    // A pasted copy is new ink: timed only while stroke times are recorded.
+    const int64_t pastedAtMs = recordStrokeTimes_ ? wallClockMs() : 0;
+    for (auto& stroke : copies) {
+        stroke.layerOrder = reserveLayerOrder();
+        stroke.createdAtMs = pastedAtMs;
+    }
     selection_->pasteSelection(strokes_, copies, offsetX, offsetY, commit);
     markStrokeCachesDirty();
 }

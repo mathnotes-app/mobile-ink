@@ -130,6 +130,7 @@ void SkiaDrawingEngine::touchBegan(
 ) {
     std::lock_guard<std::recursive_mutex> lock(stateMutex_);
 
+    currentStrokeStartedAtMs_ = recordStrokeTimes_ ? wallClockMs() : 0;
     currentPoints_.clear();
     currentPath_.reset();
     predictedPointCount_ = 0;  // Reset prediction tracking for new stroke
@@ -567,6 +568,7 @@ void SkiaDrawingEngine::finishStroke(long endTimestamp) {
 
     Stroke stroke;
     stroke.layerOrder = reserveLayerOrder();
+    stroke.createdAtMs = currentStrokeStartedAtMs_;
     stroke.points = shapeCandidate.recognized ? shapeCandidate.points : currentPoints_;
     stroke.paint = currentPaint_;
     stroke.isEraser = (currentTool_ == "eraser" && eraserMode_ == "pixel");

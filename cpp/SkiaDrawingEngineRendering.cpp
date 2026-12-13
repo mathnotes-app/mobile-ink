@@ -105,12 +105,73 @@ void SkiaDrawingEngine::renderImageLayer(SkCanvas* canvas, const ImageLayer& lay
     canvas->restore();
 }
 
+bool SkiaDrawingEngine::isPlaybackDimmed(const Stroke& stroke) const {
+    return playbackActive_ && !stroke.isEraser && stroke.createdAtMs > playbackCursorMs_ &&
+        stroke.createdAtMs <= playbackEndMs_ && stroke.createdAtMs >= playbackStartMs_;
+}
+
+size_t SkiaDrawingEngine::countPlaybackDimmed() const {
+    if (!playbackActive_) return 0;
+    size_t count = 0;
+    for (const auto& stroke : strokes_) if (isPlaybackDimmed(stroke)) ++count;
+    return count;
+}
+
+void SkiaDrawingEngine::setInkPlayback(bool active, int64_t startMs, int64_t endMs, int64_t cursorMs) {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex_);
+    const bool windowChanged = active != playbackActive_ || startMs != playbackStartMs_ || endMs != playbackEndMs_;
+    playbackActive_ = active;
+    playbackStartMs_ = startMs;
+    playbackEndMs_ = endMs;
+    playbackCursorMs_ = cursorMs;
+    // For a fixed window the dimmed set shrinks monotonically with the cursor,
+    // so its size identifies it. Redraw only when it changes, not every tick.
+    const size_t dimmed = countPlaybackDimmed();
+    if (!windowChanged && dimmed == playbackDimmedCount_) return;
+    playbackDimmedCount_ = dimmed;
+    markStrokeCachesDirty();
+}
+
+void SkiaDrawingEngine::setRecordStrokeTimes(bool enabled) {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex_);
+    recordStrokeTimes_ = enabled;
+}
+
+int64_t SkiaDrawingEngine::strokeTimeAt(float x, float y, float radius) const {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex_);
+    for (size_t i = strokes_.size(); i-- > 0;) {
+        const auto& stroke = strokes_[i];
+        if (stroke.isEraser || stroke.createdAtMs <= 0 || stroke.points.empty() || !stroke.cachedHasVisiblePoints) continue;
+        const float reach = radius + stroke.paint.getStrokeWidth() / 2;
+        SkRect bounds = stroke.path.getBounds();
+        bounds.outset(reach, reach);
+        if (!bounds.contains(x, y)) continue;
+        const float reachSquared = reach * reach;
+        for (size_t p = 0; p < stroke.points.size(); ++p) {
+            const auto& a = stroke.points[p];
+            const auto& b = stroke.points[p + 1 < stroke.points.size() ? p + 1 : p];
+            const float dx = b.x - a.x, dy = b.y - a.y;
+            const float lengthSquared = dx * dx + dy * dy;
+            const float t = lengthSquared > 0 ? std::clamp(((x - a.x) * dx + (y - a.y) * dy) / lengthSquared, 0.0f, 1.0f) : 0.0f;
+            const float cx = a.x + t * dx - x, cy = a.y + t * dy - y;
+            if (cx * cx + cy * cy <= reachSquared) return stroke.createdAtMs;
+        }
+    }
+    return -1;
+}
+
+SkPaint SkiaDrawingEngine::strokeDisplayPaint(const Stroke& stroke, const SkPaint& paint) {
+    SkPaint displayPaint = displayInkPaint(paint);
+    if (isPlaybackDimmed(stroke)) displayPaint.setAlphaf(displayPaint.getAlphaf() * kPlaybackDimAlpha);
+    return displayPaint;
+}
+
 void SkiaDrawingEngine::renderStrokeGeometry(SkCanvas* canvas, const Stroke& stroke, const SkPaint& paint) {
     if (!canvas) {
         return;
     }
 
-    const SkPaint displayPaint = displayInkPaint(paint);
+    const SkPaint displayPaint = strokeDisplayPaint(stroke, paint);
     if (isRecognizedShapeToolType(stroke.toolType)) {
         SkPath shapePath = stroke.path;
         if (shapePath.isEmpty()) {
