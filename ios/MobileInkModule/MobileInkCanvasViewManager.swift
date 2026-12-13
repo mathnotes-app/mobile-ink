@@ -35,6 +35,23 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
   @objc var viewportMotionActive: Bool = false {
     didSet { drawingView?.viewportMotionActive = viewportMotionActive }
   }
+  @objc var recordStrokeTimes: Bool = false {
+    didSet { drawingView?.recordStrokeTimes = recordStrokeTimes }
+  }
+  @objc var inkPlayback: NSDictionary? {
+    didSet { drawingView?.inkPlayback = Self.parseInkPlayback(inkPlayback) }
+  }
+
+  static func parseInkPlayback(_ value: NSDictionary?) -> (startMs: Int64, endMs: Int64, cursorMs: Int64)? {
+    guard let value,
+          let start = (value["startMs"] as? NSNumber)?.doubleValue,
+          let end = (value["endMs"] as? NSNumber)?.doubleValue,
+          let cursor = (value["cursorMs"] as? NSNumber)?.doubleValue,
+          start.isFinite, end.isFinite, cursor.isFinite, start >= 0, end >= start else { return nil }
+    let limit = 9_007_199_254_740_992.0
+    guard end <= limit else { return nil }
+    return (Int64(start), Int64(end), Int64(min(max(cursor, start), end)))
+  }
   @objc var documentImageLayersJSON: String? {
     didSet { drawingView?.documentImageLayersJSON = documentImageLayersJSON }
   }
@@ -161,6 +178,8 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
     self.drawingView = view
     view.holdToShapeEnabled = holdToShapeEnabled
     view.viewportMotionActive = viewportMotionActive
+    view.recordStrokeTimes = recordStrokeTimes
+    view.inkPlayback = Self.parseInkPlayback(inkPlayback)
     view.onImageLayersError = onImageLayersError
     view.onImageLayersReady = onImageLayersReady
     view.documentImageLayersJSON = documentImageLayersJSON
@@ -302,6 +321,19 @@ class MobileInkCanvasViewManager: RCTViewManager {
         callback([NSNull()]); return
       }
       callback([NSNumber(value: reserveDocumentLayerOrder(engine))])
+    }
+  }
+
+  @objc func strokeTimeAt(_ node: NSNumber, x: NSNumber, y: NSNumber, radius: NSNumber, callback: @escaping RCTResponseSenderBlock) {
+    DispatchQueue.main.async {
+      guard let container = self.bridge.uiManager.view(forReactTag: node),
+            let view = self.findDrawingView(container) else { callback([NSNull()]); return }
+      let point = CGPoint(x: CGFloat(x.doubleValue), y: CGFloat(y.doubleValue))
+      if let time = view.strokeTime(atViewPoint: point, radius: CGFloat(radius.doubleValue)) {
+        callback([NSNumber(value: Double(time))])
+      } else {
+        callback([NSNull()])
+      }
     }
   }
 

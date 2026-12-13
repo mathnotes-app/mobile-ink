@@ -2,6 +2,20 @@
 
 All notable changes to `@mathnotes/mobile-ink` will be documented here.
 
+## [0.3.16] - 2026-12-12
+
+- Add `fitToWidth` to `ContinuousDocumentCanvas` (and `fitContentWidth` to `ZoomableInkViewport`). When the container is wider than the page, the page rests at the scale that fills the width. That scale is kept across rotation and page jumps, and `resetZoom` returns to it. Phones and narrow panes are unchanged, because the fit scale never goes below 1.
+- Add `autoAppendPages` (default `true`). Set it to `false` and writing on the last page no longer appends a blank page.
+- Add `onPullPastEndProgress` and `onPullPastEnd`. Dragging past the end of the document rubber-bands, reports progress from 0 to 1, and fires on release once the pull is far enough, so hosts can add a page on request.
+- Fix immediate viewport jumps (`resetZoom`, `scrollToPage(..., false)`) skipping `onTransformChange`: a JS write to a shared value reaches the UI runtime later, so the settled-transform check right after the write compared against the old transform.
+- In PDF documents, pages with an explicit non-PDF `pageType` draw their own paper instead of a PDF page.
+- iOS: optional per-stroke wall-clock times for syncing ink with audio.
+  - `recordInkTimes` stamps strokes only while it is on; ink written otherwise carries no time.
+  - Times are saved in a `documentStrokeTimes` sidecar array next to `documentStrokeOrder`. The binary drawing format is unchanged, so older readers still open the ink but drop the times if they rewrite the page.
+  - `inkPlayback` dims timed strokes written after the playback cursor.
+  - `strokeTimeAt(pageIndex, x, y)` finds the time of the nearest timed stroke, for tap-to-seek.
+  - Android ignores these props for now and drops stroke times when it rewrites a page.
+
 ## [0.3.14] - 2026-11-19
 
 - Render iOS PDF backgrounds in bounded, zoom-aware tiles so detailed vector documents remain legible at higher magnifications.

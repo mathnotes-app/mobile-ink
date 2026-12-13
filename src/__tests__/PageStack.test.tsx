@@ -32,6 +32,25 @@ const pages = (count: number): NotebookPage[] =>
   }));
 
 describe("PageBackgrounds", () => {
+  it("never shows a PDF page behind a page explicitly typed as other paper", () => {
+    const mixed: NotebookPage[] = [
+      { id: "p1", title: "Page 1", data: "", rotation: 0, pageType: "pdf", pdfPageNumber: 1 },
+      { id: "p2", title: "Page 2", data: "", rotation: 0, pageType: "plain" },
+      { id: "p3", title: "Page 3", data: "", rotation: 0, pageType: "lined" },
+      { id: "p4", title: "Page 4", data: "", rotation: 0 },
+    ];
+    const view = render(
+      <PageBackgrounds pages={mixed} pageWidth={820} pageHeight={1061} backgroundType="pdf"
+        pdfBackgroundBaseUri="file:///doc.pdf" showPageLabels={false} visiblePageIndex={1} />,
+    );
+    expect(view.getAllByTestId("mock-page-background").map(background => background.props.accessibilityLabel)).toEqual([
+      "pdf:file:///doc.pdf#page=1",
+      "lined:",
+      // Untyped legacy pages keep the positional PDF fallback.
+      "pdf:file:///doc.pdf#page=4",
+    ]);
+  });
+
   it("windows PDF backgrounds around the visible page", () => {
     const view = render(
       <PageBackgrounds

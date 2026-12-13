@@ -7,6 +7,7 @@ export {
   parseNotebookData,
 } from "./NativeInkCanvas";
 export type {
+  InkPlaybackWindow,
   NativeInkCanvasProps,
   NativeInkCanvasRef,
 } from "./NativeInkCanvas";

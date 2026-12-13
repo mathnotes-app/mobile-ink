@@ -5,7 +5,9 @@ import {
   cancelAnimation,
   runOnJS,
   useAnimatedReaction,
+  useSharedValue,
   withDecay,
+  withTiming,
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import {
@@ -13,6 +15,9 @@ import {
   clamp,
   clampTranslation,
   getTranslationBounds,
+  PULL_PAST_END_LIMIT,
+  PULL_PAST_END_TRIGGER,
+  rubberBand,
   shouldLockHorizontalTranslation as shouldLockHorizontalTranslationForLayout,
 } from "./geometry";
 import type {
@@ -62,7 +67,10 @@ type UseZoomableViewportGesturesParams = {
   isClampingY: SharedValue<boolean>;
   isMotionActive: SharedValue<boolean>;
   lastTransformNotificationTs: SharedValue<number>;
+  onPullPastEndProgress?: ZoomableInkViewportProps["onPullPastEndProgress"];
+  onPullPastEnd?: ZoomableInkViewportProps["onPullPastEnd"];
 };
+
 
 export const useZoomableViewportGestures = ({
   enabled,
@@ -106,16 +114,33 @@ export const useZoomableViewportGestures = ({
   isClampingY,
   isMotionActive,
   lastTransformNotificationTs,
+  onPullPastEndProgress,
+  onPullPastEnd,
 }: UseZoomableViewportGesturesParams) => {
   const callbacks = useMemo(createViewportCallbacks, []);
   useLayoutEffect(() => {
     callbacks.update({onZoomChange, onGestureStateChange, onMotionStateChange,
-      onTransformChange, onContentTap});
+      onTransformChange, onContentTap, onPullPastEndProgress, onPullPastEnd});
     return () => callbacks.update(null);
   }, [callbacks, onZoomChange, onGestureStateChange, onMotionStateChange,
-    onTransformChange, onContentTap]);
+    onTransformChange, onContentTap, onPullPastEndProgress, onPullPastEnd]);
   const {notifyGestureStart, notifyGestureEnd, notifyMotionChange,
-    notifyTransformChange, notifyContentTap, notifyZoomChange} = callbacks;
+    notifyTransformChange, notifyContentTap, notifyZoomChange,
+    notifyPullProgress, notifyPullPastEnd} = callbacks;
+  const pullPastEndEnabled = !!onPullPastEnd;
+  // Raw finger distance dragged past the bottom bound in this gesture.
+  const pullOverscroll = useSharedValue(0);
+  const lastPullProgress = useSharedValue(0);
+
+  const reportPullProgress = (progress: number) => {
+    "worklet";
+    // Report every visible step and always the edges (0 and 1).
+    if (Math.abs(progress - lastPullProgress.value) < 0.04 &&
+        progress !== 0 && progress !== 1) return;
+    if (progress === lastPullProgress.value) return;
+    lastPullProgress.value = progress;
+    runOnJS(notifyPullProgress)(progress);
+  };
   const contentTapEnabled = !!onContentTap;
 
   const isTouchBlocked = (x: number, y: number): boolean => {
@@ -192,6 +217,23 @@ export const useZoomableViewportGestures = ({
       flushTransformChange();
     }
     runOnJS(notifyMotionChange)(nextIsMoving);
+  };
+
+  const settlePullBack = () => {
+    "worklet";
+    const bounds = getTranslationBounds(
+      scale.value, containerWidth.value, containerHeight.value,
+      contentW.value, contentH.value, contentPad.value, isLandscapeMode.value,
+    );
+    isClampingY.value = true;
+    syncMotionState();
+    translateY.value = withTiming(bounds.minY, { duration: 220 }, () => {
+      "worklet";
+      isClampingY.value = false;
+      savedTranslateY.value = translateY.value;
+      syncMotionState();
+    });
+    savedTranslateX.value = translateX.value;
   };
 
   useAnimatedReaction(
@@ -452,6 +494,7 @@ export const useZoomableViewportGestures = ({
         savedTranslateY.value = translateY.value;
         lastPanTranslationX.value = 0;
         lastPanTranslationY.value = 0;
+        pullOverscroll.value = 0;
       })
       .onUpdate((event) => {
         "worklet";
@@ -516,7 +559,17 @@ export const useZoomableViewportGestures = ({
           nextX = Math.max(newTranslateX, translateX.value);
         }
 
-        if (yWasInBounds) {
+        if (pullPastEndEnabled &&
+            (pullOverscroll.value > 0 || (yWasInBounds && newTranslateY < bounds.minY))) {
+          // Pulling up past the last page: rubber-band and report progress.
+          const raw = pullOverscroll.value > 0
+            ? pullOverscroll.value - dy
+            : bounds.minY - newTranslateY;
+          pullOverscroll.value = Math.max(0, raw);
+          const visual = rubberBand(pullOverscroll.value, PULL_PAST_END_LIMIT);
+          nextY = bounds.minY - visual;
+          reportPullProgress(Math.min(1, visual / PULL_PAST_END_TRIGGER));
+        } else if (yWasInBounds) {
           nextY = clamp(newTranslateY, bounds.minY, bounds.maxY);
         } else if (translateY.value > bounds.maxY) {
           nextY = Math.min(newTranslateY, translateY.value);
@@ -531,6 +584,15 @@ export const useZoomableViewportGestures = ({
         "worklet";
         isGesturingRef.value = false;
         runOnJS(notifyGestureEnd)();
+
+        if (pullOverscroll.value > 0) {
+          const visual = rubberBand(pullOverscroll.value, PULL_PAST_END_LIMIT);
+          pullOverscroll.value = 0;
+          reportPullProgress(0);
+          if (visual >= PULL_PAST_END_TRIGGER) runOnJS(notifyPullPastEnd)();
+          settlePullBack();
+          return;
+        }
 
         if (enableMomentumScroll && !isPinchActive.value) {
           const bounds = getTranslationBounds(
@@ -599,6 +661,12 @@ export const useZoomableViewportGestures = ({
       })
       .onFinalize(() => {
         "worklet";
+        if (pullOverscroll.value > 0) {
+          // Cancelled mid-pull: never add a page, just spring back.
+          pullOverscroll.value = 0;
+          reportPullProgress(0);
+          settlePullBack();
+        }
         // Ensure we always notify end, even on cancel
         if (isGesturingRef.value) {
           isGesturingRef.value = false;
@@ -611,6 +679,8 @@ export const useZoomableViewportGestures = ({
   }, [
     enableMomentumScroll,
     enabled,
+    pullPastEndEnabled,
+    notifyPullPastEnd,
     fingerDrawingEnabled,
     edgeExclusionWidth,
     notifyGestureStart,

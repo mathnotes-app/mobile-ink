@@ -119,3 +119,39 @@ export function viewportPointToContent(x: number, y: number, scale: number,
   return {x: (x - originX - translateX) / safeScale + originX,
     y: (y - originY - translateY) / safeScale + originY};
 }
+
+/**
+ * Rest scale that fits the content (plus its padding) to the container
+ * width. Never below 1: narrow screens keep the natural 1x layout.
+ */
+export function fitScaleForWidth(containerWidth: number, contentWidth: number, padding: number): number {
+  'worklet';
+  const total = contentWidth + padding * 2;
+  if (!(containerWidth > 0) || !(total > 0)) return 1;
+  return Math.max(1, containerWidth / total);
+}
+
+/** translateY that shows content-frame y `contentY` at screen y `screenY` at `scale`. */
+export function translateYForContentY(contentY: number, scale: number, containerHeight: number, screenY = 0): number {
+  'worklet';
+  const originY = containerHeight / 2;
+  return screenY - originY - (contentY - originY) * scale;
+}
+
+/**
+ * Rubber-band distance for a drag `overscroll` points past a bound: it
+ * follows the finger with growing resistance and never exceeds `limit`.
+ */
+export function rubberBand(overscroll: number, limit: number): number {
+  'worklet';
+  if (!(overscroll > 0) || !(limit > 0)) return 0;
+  return overscroll * limit / (overscroll + limit);
+}
+
+/** Largest visual rubber-band distance past the end, in points. */
+export const PULL_PAST_END_LIMIT = 140;
+/**
+ * Visual distance past the end at which releasing triggers onPullPastEnd:
+ * about 150pt of finger travel with the rubber band above.
+ */
+export const PULL_PAST_END_TRIGGER = 72;

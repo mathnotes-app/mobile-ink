@@ -51,7 +51,13 @@ export const PageBackgrounds = memo(function PageBackgrounds({
     <>
       <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: INK_PAPER_COLORS[displayAppearance] }]} />
       {renderedPages.map(({ page, pageIndex }) => {
-        const pdfBackgroundUri = backgroundType === "pdf" && pdfBackgroundBaseUri
+        // In a PDF document, a page explicitly typed as something else (e.g.
+        // a page written after import) shows its own paper, never the PDF
+        // page that happens to share its position.
+        const pageBackground = backgroundType === "pdf" && page.pageType && page.pageType !== "pdf"
+          ? page.pageType
+          : backgroundType;
+        const pdfBackgroundUri = pageBackground === "pdf" && pdfBackgroundBaseUri
           ? `${pdfBackgroundBaseUri}#page=${page.pdfPageNumber || pageIndex + 1}`
           : undefined;
 
@@ -69,10 +75,10 @@ export const PageBackgrounds = memo(function PageBackgrounds({
               },
             ]}
           >
-            {backgroundType !== 'plain' && (
+            {pageBackground !== 'plain' && (
               <NativeInkPageBackground
                 style={StyleSheet.absoluteFillObject}
-                backgroundType={backgroundType}
+                backgroundType={pageBackground}
                 pdfBackgroundUri={pdfBackgroundUri}
                 displayAppearance={displayAppearance}
               />

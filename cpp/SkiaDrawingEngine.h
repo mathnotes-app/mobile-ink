@@ -55,6 +55,22 @@ public:
     void cancelLasso();
     bool updateHoldShapePreview(long timestamp);
     void setHoldToShapeEnabled(bool enabled);
+    /**
+     * Playback of ink against recorded audio. While active, strokes started in
+     * (cursorMs, endMs] are drawn dimmed so ink appears as the audio plays.
+     * Display only: exports never dim. Inactive clears it.
+     */
+    void setInkPlayback(bool active, int64_t startMs, int64_t endMs, int64_t cursorMs);
+    /**
+     * Record when each new stroke starts (e.g. while audio is being recorded).
+     * Off by default: ink written otherwise carries no timing metadata.
+     */
+    void setRecordStrokeTimes(bool enabled);
+    /**
+     * createdAtMs of the topmost visible ink stroke within `radius` of (x, y)
+     * in document pixels, or -1 when none (or its time is unknown).
+     */
+    int64_t strokeTimeAt(float x, float y, float radius) const;
 
     // Predictive touch support (Apple Pencil low-latency rendering)
     void clearPredictedPoints();  // Remove predicted points before adding new actual data
@@ -374,6 +390,17 @@ private:
 
     bool hasActiveShapePreview_ = false;
     bool holdToShapeEnabled_ = true;
+    int64_t currentStrokeStartedAtMs_ = 0;
+    bool recordStrokeTimes_ = false;
+    bool playbackActive_ = false;
+    int64_t playbackStartMs_ = 0;
+    int64_t playbackEndMs_ = 0;
+    int64_t playbackCursorMs_ = 0;
+    size_t playbackDimmedCount_ = 0;
+    bool isPlaybackDimmed(const Stroke& stroke) const;
+    size_t countPlaybackDimmed() const;
+    /** Display paint for a stroke: dark-mode color transform plus playback dimming. */
+    SkPaint strokeDisplayPaint(const Stroke& stroke, const SkPaint& paint);
     bool viewportMotionActive_ = false;
     std::string activeShapePreviewToolType_;
     std::vector<Point> activeShapePreviewPoints_;

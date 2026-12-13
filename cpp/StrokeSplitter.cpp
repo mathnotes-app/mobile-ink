@@ -195,6 +195,7 @@ std::vector<Stroke> StrokeSplitter::splitStrokeAtPoint(
         if (currentSegment.size() >= 2) {
             Stroke newStroke;
             newStroke.layerOrder = originalStroke.layerOrder;
+            newStroke.createdAtMs = originalStroke.createdAtMs;
             newStroke.points = downsamplePoints(currentSegment);
             newStroke.paint = originalStroke.paint;
             newStroke.isEraser = false;

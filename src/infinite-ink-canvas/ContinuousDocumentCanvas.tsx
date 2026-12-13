@@ -5,11 +5,13 @@ import { NativeInkCanvas, type NativeInkCanvasRef } from '../NativeInkCanvas';
 import ZoomableInkViewport, { type ZoomableInkViewportRef, type TouchExclusionRect } from '../ZoomableInkViewport';
 import { waitForNextFrame } from '../continuous-engine-pool/helpers';
 import type { NotebookPage, SerializedNotebookData } from '../types';
+import type { InkPlaybackWindow } from '../native-ink-canvas/types';
 import type { InfiniteInkCanvasProps, InfiniteInkCanvasRef, InfiniteInkViewportTransform } from './types';
 import { DEFAULT_CONTENT_PADDING, DEFAULT_PAGE_HEIGHT, DEFAULT_PAGE_WIDTH } from './constants';
 import { clonePage, getVisiblePageIndex, parseNotebookData } from './notebookPages';
 import { createBlankPage, BLANK_PAGE_PAYLOAD, pageHasContent, pageHasPdfBackground } from '../utils/pageGrowth';
 import { getRevealTranslateY, getRevealTargetScreenY } from '../utils/viewportTransform';
+import { translateYForContentY } from '../zoomable-ink-viewport/geometry';
 import { nextDocumentPrewarmTarget, resolveDocumentRenderTarget, type DocumentRenderTarget } from '../utils/documentRenderTarget';
 import { computeDataSignature } from '../utils/dataSignature';
 import { PageBackgrounds, PageBreaks } from './PageStack';
@@ -19,6 +21,11 @@ import { styles } from './styles';
 export type ContinuousDocumentCanvasRef = InfiniteInkCanvasRef & {
   recordExternalEdit: (before: string, after: string) => Promise<boolean>;
   reserveLayerOrder: () => Promise<number>;
+  /**
+   * Wall-clock time (ms since epoch) of the timed stroke nearest a page point, or null when no
+   * timed stroke is within `radius` points. Coordinates are unscaled page points. iOS only.
+   */
+  strokeTimeAt: (pageIndex: number, x: number, y: number, radius?: number) => Promise<number | null>;
 };
 export type ContinuousDocumentCanvasProps = InfiniteInkCanvasProps & {
   /** Apply this host-owned overlay patch after a native undo/redo. */
@@ -30,6 +37,10 @@ export type ContinuousDocumentCanvasProps = InfiniteInkCanvasProps & {
   /** A normal ink or eraser gesture completed, excluding cancelled gestures and history. */
   onStrokeEnd?: (tool: string) => void;
   documentImageLayersJSON?: string;
+  /** Stamp strokes written while true with wall-clock time, saved with the page. iOS only. */
+  recordInkTimes?: boolean;
+  /** Dim timed strokes written after `cursorMs` within the window; null ends playback. iOS only. */
+  inkPlayback?: InkPlaybackWindow | null;
 };
 
 /**
@@ -181,7 +192,13 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     const bounded = Math.max(0, Math.min(pagesRef.current.length - 1, index));
     currentPage.current = bounded; setVisiblePage(bounded);
     callbacks.current.onCurrentPageChange?.(bounded);
-    viewport.current?.setTransform({ scale: 1, translateX: 0, translateY: -(bounded * pageHeight + contentPadding), animated });
+    // Page top at the top of the screen, at the rest scale (1x unless fitting width).
+    const t = viewport.current?.getTransform();
+    const scale = viewport.current?.getRestScale?.() ?? 1;
+    const translateY = t
+      ? translateYForContentY(contentPadding + bounded * pageHeight, scale, t.containerHeight, 0)
+      : -(bounded * pageHeight + contentPadding);
+    viewport.current?.setTransform({ scale, translateX: 0, translateY, animated });
   }, [contentPadding, pageHeight]);
   const addPage = useCallback(async (options?: { force?: boolean; scroll?: boolean }) => {
     if (!ready.current) throw new Error('Document is not ready to add a page');
@@ -201,6 +218,11 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
       ? canvas.current.recordExternalEdit(before, after) : Promise.resolve(false),
     reserveLayerOrder: () => ready.current && canvas.current
       ? canvas.current.reserveLayerOrder() : Promise.reject(new Error('Document canvas is not ready')),
+    strokeTimeAt: (pageIndex, x, y, radius) => {
+      if (!ready.current || !canvas.current || !Number.isInteger(pageIndex) || pageIndex < 0
+        || pageIndex >= pagesRef.current.length) return Promise.resolve(null);
+      return canvas.current.strokeTimeAt(x, pageIndex * pageHeight + y, radius);
+    },
     undo: () => { if (ready.current) canvas.current?.undo(); },
     redo: () => { if (ready.current) canvas.current?.redo(); },
     clearCurrentPage: () => { if (ready.current) canvas.current?.clearDocumentPage(currentPage.current, pageHeight * density); },
@@ -291,6 +313,8 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     <ZoomableInkViewport ref={viewport} style={styles.viewport} minScale={props.minScale ?? 1} maxScale={props.maxScale ?? 5}
       contentWidth={pageWidth} contentHeight={documentHeight} contentPadding={contentPadding} isLandscape
       fingerDrawingEnabled={props.fingerDrawingEnabled} enableMomentumScroll lockHorizontalPanNearFit
+      fitContentWidth={props.fitToWidth} onPullPastEndProgress={props.onPullPastEndProgress}
+      onPullPastEnd={props.onPullPastEnd}
       onContentTap={props.fingerDrawingEnabled ? undefined : props.onContentTap}
       blockedTouchRects={blockedTouchRects} singleFingerPanBlocked={selectionRects.length > 0}
       transformNotificationMinIntervalMs={props.transformNotificationMinIntervalMs ?? 16}
@@ -314,6 +338,8 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
             onZoomPreparationReady={onZoomPreparationReady}
             drawingPolicy={props.fingerDrawingEnabled ? 'anyinput' : 'pencilonly'} onCanvasReady={onReady}
             holdToShapeEnabled={props.holdToShapeEnabled}
+            recordStrokeTimes={props.recordInkTimes ?? false}
+            inkPlayback={props.inkPlayback ?? null}
             viewportMotionActive={viewportMotionActive}
             onDrawingBegin={event => {
               if (prewarmTimer.current) clearTimeout(prewarmTimer.current);
@@ -321,7 +347,8 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
               revision.current++;
               drawingPage.current = Math.max(0, Math.min(pagesRef.current.length - 1, Math.floor(event.nativeEvent.y / pageHeight)));
               const last = pagesRef.current[pagesRef.current.length - 1];
-              appendAfterStroke.current = drawingPage.current === pagesRef.current.length - 1 &&
+              appendAfterStroke.current = (callbacks.current.autoAppendPages ?? true) &&
+                drawingPage.current === pagesRef.current.length - 1 &&
                 !pageHasPdfBackground(last) && ['pen', 'highlighter', 'crayon', 'calligraphy'].includes(callbacks.current.toolState.toolType);
             }}
             onDrawingChange={event => {

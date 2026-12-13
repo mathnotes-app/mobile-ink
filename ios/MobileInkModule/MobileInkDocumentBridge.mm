@@ -3,6 +3,7 @@
 #import <React/RCTBridge.h>
 #include "cpp/ContinuousDocumentPages.h"
 #include "cpp/DrawingSerialization.h"
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -58,6 +59,22 @@ ContinuousDocumentPage decodePage(NSString* payload) {
             page.strokes[i].layerOrder = static_cast<uint64_t>(number);
         }
     }
+    // When each stroke was started (ms since the epoch; 0 = unknown). Optional
+    // and ignored by older readers, like documentLayerOrder.
+    id strokeTimes = root[@"documentStrokeTimes"];
+    if (strokeTimes) {
+        if (![strokeTimes isKindOfClass:NSArray.class] || [(NSArray*)strokeTimes count] != page.strokes.size())
+            throw std::invalid_argument("Document stroke times count mismatch");
+        for (size_t i = 0; i < page.strokes.size(); ++i) {
+            id value = strokeTimes[i];
+            if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID())
+                throw std::invalid_argument("Invalid document stroke time value");
+            double number = [value doubleValue];
+            if (!std::isfinite(number) || number < 0 || number > 9007199254740991.0 || std::floor(number) != number)
+                throw std::invalid_argument("Invalid document stroke time range");
+            page.strokes[i].createdAtMs = static_cast<int64_t>(number);
+        }
+    }
     return page;
 }
 NSString* encodePage(const ContinuousDocumentPage& page, bool includeOrder) {
@@ -78,6 +95,15 @@ NSString* encodePage(const ContinuousDocumentPage& page, bool includeOrder) {
         NSMutableArray* layers = [NSMutableArray arrayWithCapacity:page.strokes.size()];
         for (const auto& stroke : page.strokes) [layers addObject:@(stroke.layerOrder)];
         root[@"documentLayerOrder"] = layers;
+        // Only pages with ink written while recording carry stroke times; other
+        // payloads stay byte-identical (and autosave sees no spurious change).
+        bool timed = false;
+        for (const auto& stroke : page.strokes) timed = timed || stroke.createdAtMs > 0;
+        if (timed) {
+            NSMutableArray* times = [NSMutableArray arrayWithCapacity:page.strokes.size()];
+            for (const auto& stroke : page.strokes) [times addObject:@(std::max<int64_t>(0, stroke.createdAtMs))];
+            root[@"documentStrokeTimes"] = times;
+        }
     }
     NSError* error = nil;
     NSData* json = [NSJSONSerialization dataWithJSONObject:root options:NSJSONWritingSortedKeys error:&error];

@@ -1,7 +1,8 @@
 import type { ZoomableInkViewportProps } from './types';
 
 export type ViewportCallbacks = Pick<ZoomableInkViewportProps,
-  'onZoomChange' | 'onGestureStateChange' | 'onMotionStateChange' | 'onTransformChange' | 'onContentTap'>;
+  'onZoomChange' | 'onGestureStateChange' | 'onMotionStateChange' | 'onTransformChange' | 'onContentTap' |
+  'onPullPastEndProgress' | 'onPullPastEnd'>;
 
 /** Keep native-held functions outside the render closure that owns notebook data. */
 export function createViewportCallbacks() {
@@ -16,6 +17,8 @@ export function createViewportCallbacks() {
       containerWidth: number, containerHeight: number) => current?.onTransformChange?.({
         scale, translateX, translateY, containerWidth, containerHeight,
       }),
+    notifyPullProgress: (progress: number) => current?.onPullPastEndProgress?.(progress),
+    notifyPullPastEnd: () => current?.onPullPastEnd?.(),
     notifyContentTap: (locationX: number, locationY: number) => current?.onContentTap?.({
       nativeEvent: { locationX, locationY, isZoomableContentTap: true },
     }),

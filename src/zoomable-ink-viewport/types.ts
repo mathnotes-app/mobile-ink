@@ -6,6 +6,8 @@ export interface ZoomableInkViewportRef {
   resetZoomAnimated: () => void;
   isZoomed: () => boolean;
   getScale: () => number;
+  /** Scale that reset, rotation and page jumps return to (1 unless fitting width). */
+  getRestScale: () => number;
   getTransform: () => {
     scale: number;
     translateX: number;
@@ -37,6 +39,19 @@ export interface ZoomableInkViewportProps {
   maxScale?: number;
   /** Mount-time zoom, clamped to the zoom limits. Reset still returns to 1x. */
   initialScale?: number;
+  /**
+   * Scale content up to fill the container width when the container is wider
+   * than the content (e.g. a tablet in landscape). That fit scale becomes the
+   * rest scale used by reset, rotation and resize. Never scales below 1x.
+   */
+  fitContentWidth?: boolean;
+  /**
+   * Pull past the end of the content: reported progress (0..1) while
+   * dragging past the bottom bound with a finger, and a callback when the
+   * drag is released at full progress. The view rubber-bands back.
+   */
+  onPullPastEndProgress?: (progress: number) => void;
+  onPullPastEnd?: () => void;
   enabled?: boolean;
   onZoomChange?: (scale: number) => void;
   /** Called when gesture state changes - use to block canvas touches */

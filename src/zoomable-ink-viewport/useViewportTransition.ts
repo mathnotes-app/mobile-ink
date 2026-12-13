@@ -36,15 +36,21 @@ export function useViewportTransition(
     values.isMotionActive.value = true;
     onMotionStateChange?.(true);
 
-    const finish = () => {
-      if (generation.current !== token || values.isGesturingRef.value ||
-          values.isDecayingX.value || values.isDecayingY.value ||
-          values.isClampingX.value || values.isClampingY.value) return;
-      // A gesture can start and finish before queued JS completions arrive.
-      // Never publish the old destination over its newer settled transform.
-      if (values.scale.value !== next.scale ||
-          values.translateX.value !== next.translateX ||
-          values.translateY.value !== next.translateY) return;
+    const finish = (immediate = false) => {
+      if (generation.current !== token || values.isGesturingRef.value) return;
+      // JS writes to shared values reach the UI runtime asynchronously while
+      // JS reads are synchronous, so right after an immediate jump these reads
+      // still return the previous transform. Only animated completions, which
+      // arrive later, can be checked against the settled values.
+      if (!immediate) {
+        if (values.isDecayingX.value || values.isDecayingY.value ||
+            values.isClampingX.value || values.isClampingY.value) return;
+        // A gesture can start and finish before queued JS completions arrive.
+        // Never publish the old destination over its newer settled transform.
+        if (values.scale.value !== next.scale ||
+            values.translateX.value !== next.translateX ||
+            values.translateY.value !== next.translateY) return;
+      }
       // Flush even if the last animation frame fell inside the JS notification
       // throttle. Consumers need the destination before releasing their lock.
       onTransformChange?.({ ...next,
@@ -71,7 +77,7 @@ export function useViewportTransition(
       values.scale.value = next.scale;
       values.translateX.value = next.translateX;
       values.translateY.value = next.translateY;
-      finish();
+      finish(true);
     }
   }, [values, onMotionStateChange, onTransformChange, completionBridge, completeAxis]);
 }
