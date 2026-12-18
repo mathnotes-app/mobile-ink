@@ -47,12 +47,11 @@ export const supportsHoldToShapeProp = !!mobileInkCanvasViewConfig?.NativeProps?
 export const supportsSmoothingLevelProp = !!mobileInkCanvasViewConfig?.NativeProps?.smoothingLevel;
 export const supportsViewportMotionProp = !!mobileInkCanvasViewConfig?.NativeProps?.viewportMotionActive;
 
-const backgroundConfig = Platform.OS === 'ios'
-  ? UIManager.getViewManagerConfig('MobileInkBackgroundView') as { NativeProps?: Record<string, unknown> } | null
-  : null;
+const backgroundConfig = UIManager.getViewManagerConfig('MobileInkBackgroundView') as
+  { NativeProps?: Record<string, unknown> } | null;
 
 export const supportsInkDisplayAppearance = !!mobileInkCanvasViewConfig?.NativeProps?.displayAppearance &&
-  (Platform.OS !== 'ios' || !!backgroundConfig?.NativeProps?.displayAppearance);
+  !!backgroundConfig?.NativeProps?.displayAppearance;
 
 /** Keep document ink and paper readable when JavaScript runs on an older binary. */
 export function resolveInkDisplayAppearance(requested: InkDisplayAppearance): InkDisplayAppearance {

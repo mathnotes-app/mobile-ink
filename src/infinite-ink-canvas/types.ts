@@ -94,6 +94,13 @@ export type InfiniteInkCanvasProps = {
    * after drawing on the last page.
    */
   onPullPage?: () => void;
+  /**
+   * Show only the page paper or PDF page: ink, images and text are hidden and
+   * every editing input (Pencil, finger drawing, overlay taps, Pencil
+   * double-tap, pull-to-add-page) is ignored. Pan, zoom and page turns keep
+   * working, and the document data is untouched. Defaults to false.
+   */
+  annotationsHidden?: boolean;
   contentPadding?: number;
   showPageLabels?: boolean;
   /**

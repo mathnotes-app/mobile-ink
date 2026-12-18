@@ -391,3 +391,34 @@ describe('horizontal paging, zoom and smoothing', () => {
     tree.unmount();
   });
 });
+
+describe('annotationsHidden', () => {
+  const tool = { toolType: 'pen' as const, width: 2, color: '#000000', eraserMode: 'pixel' as const };
+  const flatten = (style: unknown) => require('react-native').StyleSheet.flatten(style);
+
+  it.each(['vertical', 'horizontal'] as const)('hides annotations and blocks every editing input in %s layout', async pageDirection => {
+    const onPullPage = jest.fn();
+    const onContentTap = jest.fn();
+    const onPencilDoubleTap = jest.fn();
+    const blockedTouchRects = [{ left: 0, top: 0, right: 10, bottom: 10 }];
+    const props = { initialData: data, pageHeight: 1000, toolState: tool, pageDirection, onPullPage, onContentTap,
+      onPencilDoubleTap, blockedTouchRects, overlay: null };
+    const tree = render(<ContinuousDocumentCanvas {...props} fingerDrawingEnabled annotationsHidden />);
+    await act(async () => {});
+    expect(tree.getByTestId('continuous-document-input').props.pointerEvents).toBe('none');
+    expect(flatten(tree.getByTestId('continuous-document-overlay').props.style).opacity).toBe(0);
+    expect(flatten(mockProps.style).opacity).toBe(0);
+    expect(mockViewportProps).toMatchObject({ pageDirection, fingerDrawingEnabled: false,
+      onPullPage: undefined, onContentTap: undefined, blockedTouchRects: undefined, singleFingerPanBlocked: false });
+    act(() => mockProps.onPencilDoubleTap({ nativeEvent: {} }));
+    expect(onPencilDoubleTap).not.toHaveBeenCalled();
+
+    tree.rerender(<ContinuousDocumentCanvas {...props} fingerDrawingEnabled={false} />);
+    expect(tree.getByTestId('continuous-document-input').props.pointerEvents).toBe('auto');
+    expect(flatten(mockProps.style).opacity).toBe(1);
+    expect(mockViewportProps).toMatchObject({ onPullPage, onContentTap, blockedTouchRects });
+    act(() => mockProps.onPencilDoubleTap({ nativeEvent: {} }));
+    expect(onPencilDoubleTap).toHaveBeenCalledTimes(1);
+    tree.unmount();
+  });
+});

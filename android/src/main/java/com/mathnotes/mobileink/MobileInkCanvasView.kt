@@ -84,6 +84,19 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private var lastDragX: Float = 0f
     private var lastDragY: Float = 0f
 
+    // A document load waiting for the drawing engine; touched only on the GL thread.
+    private class PendingDrawingLoad(val data: ByteArray?, val onComplete: (Boolean) -> Unit)
+    private var pendingDrawingLoad: PendingDrawingLoad? = null
+    // Ink serialized when the view leaves the window. React can detach and
+    // re-attach the same view (e.g. when its parent re-lays out); the GL
+    // surface and engine are torn down then, and this restores the drawing
+    // into the next engine. Touched only on the GL thread.
+    private var detachedDrawing: ByteArray? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Pointer that owns the current stroke; see onTouchEvent.
+    private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
+
     // Eraser cursor state (for pixel eraser)
     private var eraserCursorX: Float = 0f
     private var eraserCursorY: Float = 0f
@@ -472,13 +485,18 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         applyCurrentToolToEngine(drawingEngine)
         applyRenderViewport()
 
-        if (preservedDrawing != null && preservedDrawing.isNotEmpty()) {
-            deserializeDrawing(drawingEngine, preservedDrawing)
+        val restoredDrawing = preservedDrawing ?: detachedDrawing
+        detachedDrawing = null
+        if (restoredDrawing != null && restoredDrawing.isNotEmpty()) {
+            if (!deserializeDrawing(drawingEngine, restoredDrawing)) {
+                android.util.Log.e("MobileInkCanvasView", "Failed to restore drawing into the new engine")
+            }
             applyRenderViewport()
         }
 
         resetTransientInteractionState()
         post { emitSelectionChange() }
+        applyPendingDrawingLoad()
     }
 
     private fun renderFrame() {
@@ -660,6 +678,12 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
 
         runOnGlThreadSync(2000) {
             if (drawingEngine != 0L) {
+                detachedDrawing = try {
+                    serializeDrawing(drawingEngine)
+                } catch (e: Exception) {
+                    android.util.Log.e("MobileInkCanvasView", "Failed to preserve drawing on detach", e)
+                    null
+                }
                 if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
                     makeRenderContextCurrent()
                     releaseGaneshContext(drawingEngine)
@@ -843,13 +867,72 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
             return false
         }
 
-        val x = event.x
-        val y = event.y
-        val toolType = event.getToolType(0)
-        val isStylusInput = toolType == MotionEvent.TOOL_TYPE_STYLUS ||
-            toolType == MotionEvent.TOOL_TYPE_ERASER
+        // One pointer owns a stroke. Other fingers or a resting palm never
+        // feed it, and a stylus that lands while a finger owns a stroke takes
+        // over (that finger was the palm), so S Pen / USI input wins.
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                activePointerId = event.getPointerId(0)
+                val handled = handleStrokePointer(event, 0, MotionEvent.ACTION_DOWN)
+                if (!handled) activePointerId = MotionEvent.INVALID_POINTER_ID
+                return handled
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val index = event.actionIndex
+                if (!isStylusPointer(event, index)) return true
+                val ownerIndex = event.findPointerIndex(activePointerId)
+                if (ownerIndex >= 0) {
+                    // Only a finger stroke is replaced, never a stylus stroke or a selection move.
+                    if (isStylusPointer(event, ownerIndex) || activeStrokeTool == null) return true
+                    handleStrokePointer(event, ownerIndex, MotionEvent.ACTION_CANCEL, discard = true)
+                }
+                activePointerId = event.getPointerId(index)
+                if (!handleStrokePointer(event, index, MotionEvent.ACTION_DOWN)) activePointerId = MotionEvent.INVALID_POINTER_ID
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val index = event.findPointerIndex(activePointerId)
+                if (index < 0) return true
+                return handleStrokePointer(event, index, MotionEvent.ACTION_MOVE)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
+                val index = if (cancelled) event.findPointerIndex(activePointerId) else event.actionIndex
+                if (index < 0 || event.getPointerId(index) != activePointerId) {
+                    if (cancelled) activePointerId = MotionEvent.INVALID_POINTER_ID
+                    return true
+                }
+                val discard = isPlatformCancelled(event)
+                val phase = if (cancelled || discard) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
+                val handled = handleStrokePointer(event, index, phase, discard)
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                return handled
+            }
+        }
+        return true
+    }
 
-        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+    private fun isStylusPointer(event: MotionEvent, index: Int): Boolean {
+        val toolType = event.getToolType(index)
+        return toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
+    }
+
+    /** Android 13+ marks a pointer it decided was accidental (e.g. a palm) with FLAG_CANCELED. */
+    private fun isPlatformCancelled(event: MotionEvent): Boolean =
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            (event.flags and MotionEvent.FLAG_CANCELED) != 0
+
+    /**
+     * Applies one pointer of [event] to the stroke. [action] is the stroke
+     * phase (DOWN, MOVE, UP or CANCEL); [discard] drops the stroke instead
+     * of committing it when the platform cancelled the touch.
+     */
+    private fun handleStrokePointer(event: MotionEvent, pointerIndex: Int, action: Int, discard: Boolean = false): Boolean {
+        val x = event.getX(pointerIndex)
+        val y = event.getY(pointerIndex)
+        val isStylusInput = isStylusPointer(event, pointerIndex)
+
+        if (action == MotionEvent.ACTION_DOWN &&
             !isStylusInput &&
             handleFingerSelectionTouch(x, y)
         ) {
@@ -867,18 +950,18 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         // will intercept ACTION_MOVE events, causing only dots to appear
         parent?.requestDisallowInterceptTouchEvent(true)
 
-        val pressure = normalizedPressure(event.pressure, isStylusInput)
+        val pressure = normalizedPressure(event.getPressure(pointerIndex), isStylusInput)
 
         // Get stylus tilt (altitude) - AXIS_TILT is tilt angle from perpendicular
         // 0 = perpendicular to screen, pi/2 = parallel to screen
-        val tilt = event.getAxisValue(MotionEvent.AXIS_TILT)
+        val tilt = event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex)
         val altitude = normalizedAltitudeFromTilt(tilt, isStylusInput)
 
         // Get stylus orientation (azimuth) - angle around the perpendicular axis
-        val azimuth = if (isStylusInput) event.getAxisValue(MotionEvent.AXIS_ORIENTATION) else 0f
+        val azimuth = if (isStylusInput) event.getAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex) else 0f
         val eventTimestamp = event.eventTime
 
-        when (event.actionMasked) {
+        when (action) {
             MotionEvent.ACTION_DOWN -> {
                 activeStrokeTool = currentToolType
                 // For select tool, check if tapping inside existing selection to move it
@@ -976,13 +1059,13 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
                 val historicalTimestamps = mutableListOf<Long>()
                 if (shouldProcessHistoricalPoints) {
                     for (i in 0 until historySize) {
-                        val hx = event.getHistoricalX(i)
-                        val hy = event.getHistoricalY(i)
-                        val hp = normalizedPressure(event.getHistoricalPressure(i), isStylusInput)
-                        val hTilt = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i)
+                        val hx = event.getHistoricalX(pointerIndex, i)
+                        val hy = event.getHistoricalY(pointerIndex, i)
+                        val hp = normalizedPressure(event.getHistoricalPressure(pointerIndex, i), isStylusInput)
+                        val hTilt = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pointerIndex, i)
                         val hAltitude = normalizedAltitudeFromTilt(hTilt, isStylusInput)
                         val hAzimuth = if (isStylusInput) {
-                            event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, i)
+                            event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex, i)
                         } else {
                             0f
                         }
@@ -1020,7 +1103,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 cancelHoldToShapePreview()
-                val isCancel = event.actionMasked == MotionEvent.ACTION_CANCEL
+                val isCancel = action == MotionEvent.ACTION_CANCEL
 
                 if (isTransformingSelection && drawingEngine != 0L) {
                     val didTransformSelection = hasSelectionMoveDelta && !isCancel
@@ -1073,14 +1156,15 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
                 queueEvent {
                     if (drawingEngine != 0L) {
                         setEraserCursor(drawingEngine, 0f, 0f, 0f, false)
-                        touchEnded(drawingEngine, if (isCancel) 0L else eventTimestamp)
+                        if (discard) cancelStroke(drawingEngine)
+                        else touchEnded(drawingEngine, if (isCancel) 0L else eventTimestamp)
                     }
                     if (currentToolType == "select") {
                         post { emitSelectionChange() }
                     }
                 }
                 requestInkRender()
-                if (currentToolType != "select") {
+                if (currentToolType != "select" && !discard) {
                     val payload = Arguments.createMap()
                     if (!isCancel && activeStrokeTool != null) payload.putString("completedStrokeTool", activeStrokeTool)
                     sendEvent("onDrawingChange", payload)
@@ -1105,27 +1189,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     }
 
     fun clear() {
-        clearCanvasForLoad()
-        sendEvent("onDrawingChange", Arguments.createMap())
-    }
-
-    fun clearCanvasForLoad(): Boolean {
-        val success = runOnGlThreadSync {
-            if (drawingEngine != 0L) {
-                clearCanvas(drawingEngine)
-                true
-            } else {
-                false
-            }
-        } ?: false
-
-        if (success) {
-            resetTransientInteractionState()
-            requestInkRender()
-            emitSelectionChange()
-        }
-
-        return success
+        loadDrawingWhenReady(null) { sendEvent("onDrawingChange", Arguments.createMap()) }
     }
 
     fun clearCanvasAsyncForLoad() {
@@ -1407,16 +1471,55 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         }
     }
 
-    fun deserializeDrawing(data: ByteArray): Boolean {
-        val success = runOnGlThreadSync {
-            if (drawingEngine != 0L) deserializeDrawing(drawingEngine, data) else false
-        } ?: false
-        if (success) {
-            resetTransientInteractionState()
-            requestInkRender()
-            emitSelectionChange()
+    /**
+     * Loads a serialized drawing ([data], or a cleared canvas when null) as
+     * soon as the drawing engine exists. The engine is created only after the
+     * TextureView's surface becomes available, which on a slow device can be
+     * well after React asks for the document; loading then used to fail and
+     * left the canvas blank and read-only. A newer load replaces an older
+     * pending one, which completes with false. Completes on the main thread
+     * without blocking it.
+     */
+    fun loadDrawingWhenReady(data: ByteArray?, onComplete: (Boolean) -> Unit) {
+        val load = PendingDrawingLoad(data, onComplete)
+        queueEvent {
+            pendingDrawingLoad?.let { replaced -> mainHandler.post { replaced.onComplete(false) } }
+            pendingDrawingLoad = load
+            applyPendingDrawingLoad()
         }
-        return success
+        mainHandler.postDelayed({
+            queueEvent {
+                if (pendingDrawingLoad === load) {
+                    pendingDrawingLoad = null
+                    android.util.Log.w("MobileInkCanvasView", "Drawing load timed out waiting for the drawing engine")
+                    mainHandler.post { load.onComplete(false) }
+                }
+            }
+        }, PENDING_LOAD_TIMEOUT_MS)
+    }
+
+    /** Runs on the GL thread once a load is pending and the engine exists. */
+    private fun applyPendingDrawingLoad() {
+        val load = pendingDrawingLoad ?: return
+        val engine = drawingEngine
+        if (engine == 0L) return
+        pendingDrawingLoad = null
+        val data = load.data
+        val success = if (data == null) {
+            clearCanvas(engine)
+            true
+        } else {
+            deserializeDrawing(engine, data)
+        }
+        if (!success) android.util.Log.w("MobileInkCanvasView", "Drawing load could not deserialize the document")
+        mainHandler.post {
+            if (success) {
+                resetTransientInteractionState()
+                requestInkRender()
+                emitSelectionChange()
+            }
+            load.onComplete(success)
+        }
     }
 
     fun getBase64PngData(scale: Float): String? {
@@ -1458,9 +1561,11 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     }
 
     private fun sendDrawingBeginEvent(x: Float, y: Float) {
+        // JS lays out in dp (iOS reports points); touches arrive in view pixels.
+        val density = resources.displayMetrics.density
         val payload = Arguments.createMap()
-        payload.putDouble("x", x.toDouble())
-        payload.putDouble("y", y.toDouble())
+        payload.putDouble("x", (x / density).toDouble())
+        payload.putDouble("y", (y / density).toDouble())
         sendEvent("onDrawingBegin", payload)
     }
 
@@ -1470,11 +1575,13 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         val count = getSelectionCount()
         payload.putInt("count", count)
         if (count > 0 && bounds != null && bounds.size == 4) {
+            // Engine bounds are view pixels; JS (like iOS points) works in dp.
+            val density = resources.displayMetrics.density
             val boundsMap = Arguments.createMap()
-            boundsMap.putDouble("x", bounds[0].toDouble())
-            boundsMap.putDouble("y", bounds[1].toDouble())
-            boundsMap.putDouble("width", (bounds[2] - bounds[0]).toDouble())
-            boundsMap.putDouble("height", (bounds[3] - bounds[1]).toDouble())
+            boundsMap.putDouble("x", (bounds[0] / density).toDouble())
+            boundsMap.putDouble("y", (bounds[1] / density).toDouble())
+            boundsMap.putDouble("width", ((bounds[2] - bounds[0]) / density).toDouble())
+            boundsMap.putDouble("height", ((bounds[3] - bounds[1]) / density).toDouble())
             payload.putMap("bounds", boundsMap)
         } else {
             payload.putNull("bounds")
@@ -1489,6 +1596,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private external fun setRenderViewport(engine: Long, renderScale: Float, visibleLeft: Float, visibleTop: Float, visibleWidth: Float, visibleHeight: Float)
 
     // Touch handling with full stylus support
+    private external fun cancelStroke(engine: Long)
     private external fun touchBegan(engine: Long, x: Float, y: Float, pressure: Float, azimuth: Float, altitude: Float, timestamp: Long, isStylusInput: Boolean)
     private external fun touchMoved(engine: Long, x: Float, y: Float, pressure: Float, azimuth: Float, altitude: Float, timestamp: Long, isStylusInput: Boolean)
     private external fun touchEnded(engine: Long, timestamp: Long)
@@ -1546,6 +1654,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private external fun renderToPixelsScaled(engine: Long, bitmap: Bitmap, scale: Float)
 
     companion object {
+        private const val PENDING_LOAD_TIMEOUT_MS = 15_000L
         private const val SNAPSHOT_CLAIMED = -1L
         private var libraryLoaded = false
 

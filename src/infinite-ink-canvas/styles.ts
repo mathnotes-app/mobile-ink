@@ -37,6 +37,9 @@ export const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
   },
+  hiddenLayer: {
+    opacity: 0,
+  },
   pageBreak: {
     position: "absolute",
     left: 0,

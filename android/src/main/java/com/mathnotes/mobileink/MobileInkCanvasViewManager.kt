@@ -198,7 +198,9 @@ class MobileInkCanvasViewManager(private val reactContext: ReactApplicationConte
                             val base64 = pages?.optString("0")
                             if (!base64.isNullOrEmpty()) {
                                 val data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
-                                root.deserializeDrawing(data)
+                                root.loadDrawingWhenReady(data) { success ->
+                                    if (!success) android.util.Log.e("MobileInkCanvasViewManager", "Failed to load drawing")
+                                }
                             } else {
                                 // Match iOS: clear canvas when no data for page 0
                                 root.clearCanvasAsyncForLoad()

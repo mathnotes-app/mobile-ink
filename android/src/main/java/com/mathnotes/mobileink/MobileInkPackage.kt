@@ -52,6 +52,6 @@ class MobileInkPackage : TurboReactPackage() {
     }
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
-        return listOf(MobileInkCanvasViewManager(reactContext))
+        return listOf(MobileInkCanvasViewManager(reactContext), MobileInkBackgroundViewManager())
     }
 }

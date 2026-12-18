@@ -15,7 +15,7 @@ it('keeps authored paper and ink when an older canvas binary lacks contrast supp
   expect(capability(false, true).resolveInkDisplayAppearance('dark')).toBe('light');
 });
 
-it('requires both iOS paper and ink to support dark display', () => {
+it('requires both paper and ink to support dark display', () => {
   expect(capability(true, false).resolveInkDisplayAppearance('dark')).toBe('light');
 });
 
@@ -25,6 +25,7 @@ it('enables dark display with a matching native binary and keeps light unchanged
   expect(supported.resolveInkDisplayAppearance('light')).toBe('light');
 });
 
-it('does not require the iOS paper view on Android', () => {
-  expect(capability(true, false, 'android').resolveInkDisplayAppearance('dark')).toBe('dark');
+it('requires the Android paper view to support dark display too', () => {
+  expect(capability(true, false, 'android').resolveInkDisplayAppearance('dark')).toBe('light');
+  expect(capability(true, true, 'android').resolveInkDisplayAppearance('dark')).toBe('dark');
 });

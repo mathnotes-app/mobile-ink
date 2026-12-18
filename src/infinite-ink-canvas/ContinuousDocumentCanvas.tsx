@@ -181,6 +181,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     return { ...data, pages: data.pages.map(page => ({ ...page })) };
   }, [density, pageHeight]);
   const horizontal = props.pageDirection === 'horizontal';
+  const hidden = props.annotationsHidden === true;
   // Viewport-driven updates report only changes. An explicit scrollToPage
   // always reports, because hosts reset their own page after reloads.
   const showPage = useCallback((index: number, always = false) => {
@@ -311,24 +312,24 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
   return <GestureHandlerRootView style={[styles.root, props.style, props.displayAppearance === 'dark' && { backgroundColor: backdropColor('dark') }]}>
     <ZoomableInkViewport ref={viewport} style={styles.viewport} minScale={props.minScale ?? 1} maxScale={props.maxScale ?? 5}
       contentWidth={pageWidth} contentHeight={documentHeight} contentPadding={contentPadding} isLandscape
-      fitContentToWidth={props.fitPageToWidth} onPullPage={props.onPullPage}
+      fitContentToWidth={props.fitPageToWidth} onPullPage={hidden ? undefined : props.onPullPage}
       pageDirection={props.pageDirection} pageHeight={pageHeight} pageCount={pages.length} onPageIndexChange={showViewportPage}
       pageBackdropColor={backdropColor(props.displayAppearance)}
       doubleTapZoomEnabled={props.doubleTapZoomEnabled} doubleTapZoomFactor={props.doubleTapZoomFactor}
-      fingerDrawingEnabled={props.fingerDrawingEnabled} enableMomentumScroll lockHorizontalPanNearFit
-      onContentTap={props.fingerDrawingEnabled ? undefined : props.onContentTap}
-      blockedTouchRects={blockedTouchRects} singleFingerPanBlocked={selectionRects.length > 0}
+      fingerDrawingEnabled={props.fingerDrawingEnabled && !hidden} enableMomentumScroll lockHorizontalPanNearFit
+      onContentTap={props.fingerDrawingEnabled || hidden ? undefined : props.onContentTap}
+      blockedTouchRects={hidden ? undefined : blockedTouchRects} singleFingerPanBlocked={!hidden && selectionRects.length > 0}
       transformNotificationMinIntervalMs={props.transformNotificationMinIntervalMs ?? 16}
       onTransformChange={onTransform} onMotionStateChange={onMotionStateChange}>
       <View style={[styles.canvasShell, { paddingTop: contentPadding, paddingBottom: contentPadding }]}>
-        <View testID="continuous-document-input" pointerEvents={inputReady &&
+        <View testID="continuous-document-input" pointerEvents={!hidden && inputReady &&
           (props.documentImageLayersJSON === undefined || props.documentImageLayersJSON === installedImageLayers) ? "auto" : "none"}
           style={{ width: pageWidth, height: documentHeight }}>
           <PageBackgrounds displayAppearance={props.displayAppearance} pages={pages} pageWidth={pageWidth} pageHeight={pageHeight} backgroundType={props.backgroundType ?? 'plain'}
             pdfBackgroundBaseUri={props.pdfBackgroundBaseUri} visiblePageIndex={visiblePage} showPageLabels={props.showPageLabels ?? true} />
           <View testID="continuous-document-overlay" pointerEvents={overlayInteractive ? 'box-none' : 'none'}
-            style={[StyleSheet.absoluteFillObject, { zIndex: overlayInteractive ? 2 : 0 }]}>{props.overlay}</View>
-          <NativeInkCanvas displayAppearance={props.displayAppearance} ref={canvas} style={{ ...StyleSheet.absoluteFillObject, zIndex: 1 }} continuousDocument backgroundType="pdf"
+            style={[StyleSheet.absoluteFillObject, { zIndex: overlayInteractive ? 2 : 0 }, hidden && styles.hiddenLayer]}>{props.overlay}</View>
+          <NativeInkCanvas displayAppearance={props.displayAppearance} ref={canvas} style={{ ...StyleSheet.absoluteFillObject, zIndex: 1, opacity: hidden ? 0 : 1 }} continuousDocument backgroundType="pdf"
             documentImageLayersJSON={props.documentImageLayersJSON}
             onImageLayersError={({nativeEvent}) => report(new Error(nativeEvent.message))}
             onImageLayersReady={({nativeEvent}) => setInstalledImageLayers(nativeEvent.json)}
@@ -384,7 +385,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
               const page = pagesRef.current[index];
               if (page) callbacks.current.onSelectionChange?.(page.id, count, bounds ? { ...bounds, y: bounds.y - index * pageHeight } : null);
             }}
-            onPencilDoubleTap={event => callbacks.current.onPencilDoubleTap?.(event)} />
+            onPencilDoubleTap={event => { if (!callbacks.current.annotationsHidden) callbacks.current.onPencilDoubleTap?.(event); }} />
           <PageBreaks pages={pages} pageHeight={pageHeight} displayAppearance={props.displayAppearance} />
         </View>
       </View>
