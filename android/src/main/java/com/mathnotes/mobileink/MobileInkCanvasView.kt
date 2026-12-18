@@ -1519,11 +1519,13 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         val count = getSelectionCount()
         payload.putInt("count", count)
         if (count > 0 && bounds != null && bounds.size == 4) {
+            // Engine bounds are view pixels; JS (like iOS points) works in dp.
+            val density = resources.displayMetrics.density
             val boundsMap = Arguments.createMap()
-            boundsMap.putDouble("x", bounds[0].toDouble())
-            boundsMap.putDouble("y", bounds[1].toDouble())
-            boundsMap.putDouble("width", (bounds[2] - bounds[0]).toDouble())
-            boundsMap.putDouble("height", (bounds[3] - bounds[1]).toDouble())
+            boundsMap.putDouble("x", (bounds[0] / density).toDouble())
+            boundsMap.putDouble("y", (bounds[1] / density).toDouble())
+            boundsMap.putDouble("width", ((bounds[2] - bounds[0]) / density).toDouble())
+            boundsMap.putDouble("height", ((bounds[3] - bounds[1]) / density).toDouble())
             payload.putMap("bounds", boundsMap)
         } else {
             payload.putNull("bounds")
