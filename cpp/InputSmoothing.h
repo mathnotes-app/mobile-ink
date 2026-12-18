@@ -53,11 +53,12 @@ private:
 float inkSmoothingCoordinateFactor(InkSmoothingLevel level, float legacyFactor, float speed);
 
 /**
- * True when the level lags far enough behind the pen that the live stroke
- * must be joined to the raw pen position. The join is drawn as a transient
- * segment while the pen moves and committed as the final point when it
- * lifts, so the saved stroke matches the last frame the user saw.
+ * True for the speed-adaptive levels (Medium, High). They lag far enough
+ * behind the pen that the live stroke is joined to the raw pen position. The
+ * join is drawn as a transient segment while the pen moves and committed as
+ * the final point when it lifts, so the saved stroke matches the last frame
+ * the user saw.
  */
-bool inkSmoothingConnectsLiveTip(InkSmoothingLevel level);
+bool inkSmoothingIsAdaptive(InkSmoothingLevel level);
 
 } // namespace nativedrawing

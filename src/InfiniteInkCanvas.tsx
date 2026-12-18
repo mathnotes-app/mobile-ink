@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { PixelRatio, StyleSheet, View } from "react-native";
+import { PixelRatio, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ContinuousEnginePool } from "./ContinuousEnginePool";
 import type {
@@ -36,7 +36,8 @@ import {
   parseNotebookData,
 } from "./infinite-ink-canvas/notebookPages";
 import { PageBackgrounds, PageBreaks } from "./infinite-ink-canvas/PageStack";
-import { styles } from "./infinite-ink-canvas/styles";
+import { backdropColor, styles } from "./infinite-ink-canvas/styles";
+import { pageTopTranslateY } from "./zoomable-ink-viewport/pagedNavigation";
 import { useInkInputSuppression } from "./zoomable-ink-viewport/useInkInputSuppression";
 import { selectionBoundsToTouchRect } from "./infinite-ink-canvas/selectionTouchRects";
 import type {
@@ -92,8 +93,6 @@ const withCapturedPageData = (
   };
 };
 
-const LIGHT_BACKDROP = StyleSheet.flatten(styles.root).backgroundColor as string;
-const DARK_BACKDROP = "#171717";
 
 function InfiniteInkCanvasImpl(
   {
@@ -468,8 +467,7 @@ function InfiniteInkCanvasImpl(
       viewportRef.current?.setTransform({
         scale,
         translateX: 0,
-        translateY: (contentPadding - (current?.containerHeight ?? 0) / 2) * (1 - scale) -
-          boundedPageIndex * pageHeight * scale,
+        translateY: pageTopTranslateY(scale, current?.containerHeight ?? 0, contentPadding, boundedPageIndex, pageHeight),
         pageIndex: boundedPageIndex,
         animated,
       });
@@ -672,7 +670,7 @@ function InfiniteInkCanvasImpl(
   }, [reportAssignmentFailure, assignEnginesToPage, onReady]);
 
   return (
-    <GestureHandlerRootView style={[styles.root, style, displayAppearance === 'dark' && { backgroundColor: '#171717' }]}>
+    <GestureHandlerRootView style={[styles.root, style, displayAppearance === 'dark' && { backgroundColor: backdropColor('dark') }]}>
       <ZoomableInkViewport
         ref={viewportRef}
         style={styles.viewport}
@@ -688,7 +686,7 @@ function InfiniteInkCanvasImpl(
         pageHeight={pageHeight}
         pageCount={pages.length}
         onPageIndexChange={commitViewportPage}
-        pageBackdropColor={displayAppearance === 'dark' ? DARK_BACKDROP : LIGHT_BACKDROP}
+        pageBackdropColor={backdropColor(displayAppearance)}
         doubleTapZoomEnabled={doubleTapZoomEnabled}
         doubleTapZoomFactor={doubleTapZoomFactor}
         fingerDrawingEnabled={fingerDrawingEnabled}

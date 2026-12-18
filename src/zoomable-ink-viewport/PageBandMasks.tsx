@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { getPageBandScreenEdges } from './pagedNavigation';
 
@@ -22,20 +22,21 @@ type PageBandMasksProps = {
 export function PageBandMasks({
   color, scale, translateY, containerHeight, contentPadding, pageIndex, pageHeight,
 }: PageBandMasksProps) {
+  // Each mask is a full-height view moved with a transform, so pinching and
+  // scrolling never trigger a native layout pass.
+  const edges = useDerivedValue(() => getPageBandScreenEdges(scale.value, translateY.value,
+    containerHeight.value, contentPadding.value, pageIndex.value, pageHeight.value));
   const topStyle = useAnimatedStyle(() => {
-    const edges = getPageBandScreenEdges(scale.value, translateY.value, containerHeight.value,
-      contentPadding.value, pageIndex.value, pageHeight.value);
-    return { height: Math.max(0, Math.min(containerHeight.value, edges.top)) };
+    const height = containerHeight.value;
+    return { transform: [{ translateY: Math.max(0, Math.min(height, edges.value.top)) - height }] };
   });
   const bottomStyle = useAnimatedStyle(() => {
-    const edges = getPageBandScreenEdges(scale.value, translateY.value, containerHeight.value,
-      contentPadding.value, pageIndex.value, pageHeight.value);
-    const top = Math.max(0, Math.min(containerHeight.value, edges.bottom));
-    return { top, height: Math.max(0, containerHeight.value - top) };
+    const height = containerHeight.value;
+    return { transform: [{ translateY: Math.max(0, Math.min(height, edges.value.bottom)) }] };
   });
   return (
     <>
-      <Animated.View testID="ink-viewport-page-mask-top" style={[styles.mask, styles.top, { backgroundColor: color }, topStyle]} />
+      <Animated.View testID="ink-viewport-page-mask-top" style={[styles.mask, { backgroundColor: color }, topStyle]} />
       <Animated.View testID="ink-viewport-page-mask-bottom" style={[styles.mask, { backgroundColor: color }, bottomStyle]} />
     </>
   );
@@ -44,11 +45,10 @@ export function PageBandMasks({
 const styles = StyleSheet.create({
   mask: {
     position: 'absolute',
+    top: 0,
     left: 0,
     right: 0,
+    height: '100%',
     zIndex: 10,
-  },
-  top: {
-    top: 0,
   },
 });

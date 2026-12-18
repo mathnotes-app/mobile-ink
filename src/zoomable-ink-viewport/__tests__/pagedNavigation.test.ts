@@ -3,6 +3,7 @@ import {
   getPageBandScreenEdges,
   getPageBandTranslationBounds,
   pageIndexAtViewportCenter,
+  pageTopTranslateY,
   resolvePageSlideOffset,
   resolvePageSwipe,
 } from '../pagedNavigation';
@@ -66,5 +67,22 @@ describe('page swipe resolution', () => {
     expect(resolvePageSlideOffset(-100, 4, 5, false)).toBeCloseTo(-30);
     expect(resolvePageSlideOffset(-100, 4, 5, true)).toBe(-100);
     expect(resolvePageSlideOffset(100, 0, 5, true)).toBeCloseTo(30);
+  });
+});
+
+describe('pageTopTranslateY', () => {
+  it('places the page top at the padded top edge at any scale', () => {
+    for (const scale of [0.5, 1, 1.6, 3]) {
+      const translateY = pageTopTranslateY(scale, 900, 24, 2, 1000);
+      // Screen y of the page top under a center-origin scale.
+      const screenTop = 450 + translateY + scale * (24 + 2 * 1000 - 450);
+      expect(screenTop).toBeCloseTo(24);
+      expect(translateY).toBeCloseTo((24 - 450) * (1 - scale) - 2 * 1000 * scale);
+    }
+  });
+
+  it('is the top bound of the page band', () => {
+    expect(getPageBandTranslationBounds(1.4, 800, 900, 820, 24, 3, 1061).maxY)
+      .toBeCloseTo(pageTopTranslateY(1.4, 900, 24, 3, 1061));
   });
 });

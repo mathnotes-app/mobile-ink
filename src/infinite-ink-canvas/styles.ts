@@ -1,9 +1,17 @@
 import { StyleSheet } from "react-native";
+import type { InkDisplayAppearance } from "../displayAppearance";
+
+export const LIGHT_BACKDROP = "#F4F6F8";
+const DARK_BACKDROP = "#171717";
+
+/** Canvas backdrop behind and between pages; also colors the page masks. */
+export const backdropColor = (appearance?: InkDisplayAppearance): string =>
+  appearance === "dark" ? DARK_BACKDROP : LIGHT_BACKDROP;
 
 export const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#F4F6F8",
+    backgroundColor: LIGHT_BACKDROP,
   },
   viewport: {
     flex: 1,

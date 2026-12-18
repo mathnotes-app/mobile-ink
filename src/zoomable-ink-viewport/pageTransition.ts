@@ -40,75 +40,73 @@ export function createPageTransition(params: PageTransitionParams) {
     boundsForPage, isHorizontalLocked, syncMotionState, flushTransformChange, notifyPageIndexChange,
   } = params;
 
-  {
-    const land = (target: number, translateYOverride: number | null) => {
-      'worklet';
-      pageIndex.value = target;
-      const currentScale = scale.value;
-      const bounds = boundsForPage(currentScale, target);
-      translateY.value = translateYOverride === null
-        ? bounds.maxY
-        : clamp(translateYOverride, bounds.minY, bounds.maxY);
-      translateX.value = isHorizontalLocked(currentScale) ? 0 : clamp(translateX.value, bounds.minX, bounds.maxX);
-      savedScale.value = currentScale;
-      savedTranslateX.value = translateX.value;
-      savedTranslateY.value = translateY.value;
-      // Publish the jump immediately; the throttled reaction may skip it.
-      flushTransformChange();
-      runOnJS(notifyPageIndexChange)(target);
-    };
+  const land = (target: number, translateYOverride: number | null) => {
+    'worklet';
+    pageIndex.value = target;
+    const currentScale = scale.value;
+    const bounds = boundsForPage(currentScale, target);
+    translateY.value = translateYOverride === null
+      ? bounds.maxY
+      : clamp(translateYOverride, bounds.minY, bounds.maxY);
+    translateX.value = isHorizontalLocked(currentScale) ? 0 : clamp(translateX.value, bounds.minX, bounds.maxX);
+    savedScale.value = currentScale;
+    savedTranslateX.value = translateX.value;
+    savedTranslateY.value = translateY.value;
+    // Publish the jump immediately; the throttled reaction may skip it.
+    flushTransformChange();
+    runOnJS(notifyPageIndexChange)(target);
+  };
 
-    /**
-     * @param direction 1 when the target follows the current page.
-     * @param translateYOverride Vertical position within the target page, or
-     *   null for its top.
-     */
-    const turnToPage = (target: number, direction: 1 | -1, animated: boolean, translateYOverride: number | null) => {
-      'worklet';
-      const token = pageTransitionToken.value + 1;
-      pageTransitionToken.value = token;
-      cancelAnimation(pageSlideX);
-      const width = containerWidth.value;
-      if (!animated || !(width > 0)) {
-        pageSlideX.value = 0;
-        land(target, translateYOverride);
-        isPageTransitioning.value = false;
-        syncMotionState();
-        return;
-      }
-      isPageTransitioning.value = true;
+  /**
+   * @param direction 1 when the target follows the current page.
+   * @param translateYOverride Vertical position within the target page, or
+   *   null for its top.
+   */
+  const turnToPage = (target: number, direction: 1 | -1, animated: boolean, translateYOverride: number | null) => {
+    'worklet';
+    const token = pageTransitionToken.value + 1;
+    pageTransitionToken.value = token;
+    cancelAnimation(pageSlideX);
+    const width = containerWidth.value;
+    if (!animated || !(width > 0)) {
+      pageSlideX.value = 0;
+      land(target, translateYOverride);
+      isPageTransitioning.value = false;
       syncMotionState();
-      const easing = Easing.out(Easing.cubic);
-      pageSlideX.value = withTiming(-direction * width, { duration: SLIDE_OUT_MS, easing }, () => {
-        'worklet';
-        if (pageTransitionToken.value !== token) return;
-        land(target, translateYOverride);
-        pageSlideX.value = direction * width;
-        pageSlideX.value = withDelay(SLIDE_IN_DELAY_MS, withTiming(0, { duration: SLIDE_IN_MS, easing }, () => {
-          'worklet';
-          if (pageTransitionToken.value !== token) return;
-          isPageTransitioning.value = false;
-          syncMotionState();
-        }));
-      });
-    };
-
-    /** Returns a released drag to the current page. */
-    const settlePageSlide = () => {
+      return;
+    }
+    isPageTransitioning.value = true;
+    syncMotionState();
+    const easing = Easing.out(Easing.cubic);
+    pageSlideX.value = withTiming(-direction * width, { duration: SLIDE_OUT_MS, easing }, () => {
       'worklet';
-      if (isPageTransitioning.value || pageSlideX.value === 0) return;
-      const token = pageTransitionToken.value + 1;
-      pageTransitionToken.value = token;
-      isPageTransitioning.value = true;
-      syncMotionState();
-      pageSlideX.value = withTiming(0, { duration: SLIDE_IN_MS, easing: Easing.out(Easing.cubic) }, () => {
+      if (pageTransitionToken.value !== token) return;
+      land(target, translateYOverride);
+      pageSlideX.value = direction * width;
+      pageSlideX.value = withDelay(SLIDE_IN_DELAY_MS, withTiming(0, { duration: SLIDE_IN_MS, easing }, () => {
         'worklet';
         if (pageTransitionToken.value !== token) return;
         isPageTransitioning.value = false;
         syncMotionState();
-      });
-    };
+      }));
+    });
+  };
 
-    return { turnToPage, settlePageSlide };
-  }
+  /** Returns a released drag to the current page. */
+  const settlePageSlide = () => {
+    'worklet';
+    if (isPageTransitioning.value || pageSlideX.value === 0) return;
+    const token = pageTransitionToken.value + 1;
+    pageTransitionToken.value = token;
+    isPageTransitioning.value = true;
+    syncMotionState();
+    pageSlideX.value = withTiming(0, { duration: SLIDE_IN_MS, easing: Easing.out(Easing.cubic) }, () => {
+      'worklet';
+      if (pageTransitionToken.value !== token) return;
+      isPageTransitioning.value = false;
+      syncMotionState();
+    });
+  };
+
+  return { turnToPage, settlePageSlide };
 }

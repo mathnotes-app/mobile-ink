@@ -80,7 +80,7 @@ float inkSmoothingCoordinateFactor(InkSmoothingLevel level, float legacyFactor, 
     return range.slowFactor + (range.fastFactor - range.slowFactor) * t;
 }
 
-bool inkSmoothingConnectsLiveTip(InkSmoothingLevel level) {
+bool inkSmoothingIsAdaptive(InkSmoothingLevel level) {
     return level == InkSmoothingLevel::Medium || level == InkSmoothingLevel::High;
 }
 

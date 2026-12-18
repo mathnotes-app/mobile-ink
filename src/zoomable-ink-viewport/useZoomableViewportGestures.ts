@@ -22,6 +22,7 @@ import {
   resolvePageSwipe,
 } from "./pagedNavigation";
 import { createPageTransition } from "./pageTransition";
+import { STYLUS_POINTER } from "./doubleTapZoomGesture";
 import { createDoubleTapZoomGesture } from "./doubleTapZoomGesture";
 import type {
   TouchExclusionRect,
@@ -261,7 +262,9 @@ export const useZoomableViewportGestures = ({
     runOnJS(notifyMotionChange)(nextIsMoving);
   };
 
-  const pageTransition = createPageTransition({
+  // Every helper it captures reads shared values only, so one instance serves
+  // all renders and keeps the viewport's imperative handle stable.
+  const pageTransition = useMemo(() => createPageTransition({
     scale,
     translateX,
     translateY,
@@ -278,7 +281,7 @@ export const useZoomableViewportGestures = ({
     syncMotionState,
     flushTransformChange,
     notifyPageIndexChange,
-  });
+  }), [notifyPageIndexChange]);
 
   useAnimatedReaction(
     () => ({
@@ -471,8 +474,7 @@ export const useZoomableViewportGestures = ({
 
         if (!fingerDrawingEnabled) {
           // Reject stylus touches - let them reach the drawing canvas
-          // PointerType.STYLUS = 1
-          if (event.pointerType === 1) {
+          if (event.pointerType === STYLUS_POINTER) {
             stateManager.fail();
             return;
           }
@@ -590,8 +592,10 @@ export const useZoomableViewportGestures = ({
         // Count only deliberate drag beyond the lower bound of the last page.
         // Momentum, a pinch and an ordinary scroll to the last line never append.
         const onLastPage = !pagedMode.value || pageIndex.value >= pageCountValue.value - 1;
-        pullDistance.value = pullPageEnabled && onLastPage && dy < 0 && newTranslateY < bounds.minY
-          ? pullDistance.value + Math.min(-dy, bounds.minY - newTranslateY) : 0;
+        if (pullPageEnabled) {
+          pullDistance.value = onLastPage && dy < 0 && newTranslateY < bounds.minY
+            ? pullDistance.value + Math.min(-dy, bounds.minY - newTranslateY) : 0;
+        }
 
         // If we're entering this frame already out of bounds (which
         // happens after pinch-zoom near the top of the screen leaves
@@ -750,7 +754,7 @@ export const useZoomableViewportGestures = ({
       .maxDuration(350)
       .onTouchesDown((event, stateManager) => {
         "worklet";
-        if (event.pointerType === 1 || isPageTransitioning.value) {
+        if (event.pointerType === STYLUS_POINTER || isPageTransitioning.value) {
           stateManager.fail();
         }
       })
@@ -793,5 +797,5 @@ export const useZoomableViewportGestures = ({
       : Gesture.Simultaneous(pinchGesture, panGesture, tapGesture);
   }, [doubleTapActive, doubleTapGesture, pinchGesture, panGesture, tapGesture]);
 
-  return { gesture, pageTransition, currentBounds, shouldLockHorizontalTranslation, syncMotionState };
+  return { gesture, pageTransition };
 };

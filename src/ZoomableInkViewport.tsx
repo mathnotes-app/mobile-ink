@@ -19,12 +19,14 @@ import {
 import {
   getPageBandTranslationBounds,
   pageIndexAtViewportCenter,
+  pageTopTranslateY,
 } from './zoomable-ink-viewport/pagedNavigation';
 import {
   DEFAULT_DOUBLE_TAP_ZOOM_FACTOR,
   resolveCenteredZoom,
   resolveFitScale,
 } from './zoomable-ink-viewport/zoomTargets';
+import { LIGHT_BACKDROP } from './infinite-ink-canvas/styles';
 import { PageBandMasks } from './zoomable-ink-viewport/PageBandMasks';
 import { useViewportTransition } from './zoomable-ink-viewport/useViewportTransition';
 import { useZoomableViewportGestures } from './zoomable-ink-viewport/useZoomableViewportGestures';
@@ -36,7 +38,6 @@ export type {
   ZoomableInkViewportRef,
 } from './zoomable-ink-viewport/types';
 
-const DEFAULT_PAGE_BACKDROP_COLOR = '#F4F6F8';
 
 /**
  * ZoomableInkViewport - Wraps content with pinch-to-zoom and pan gestures
@@ -82,7 +83,7 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       pageHeight = 0,
       pageCount = 0,
       onPageIndexChange,
-      pageBackdropColor = DEFAULT_PAGE_BACKDROP_COLOR,
+      pageBackdropColor = LIGHT_BACKDROP,
       doubleTapZoomEnabled = false,
       doubleTapZoomFactor = DEFAULT_DOUBLE_TAP_ZOOM_FACTOR,
     } = props;
@@ -208,8 +209,8 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
         ? Math.min(maxScale, width / contentWidth) : startingScale;
       if (fitContentToWidth && ((!prevWidth && layoutFit !== startingScale) || isOrientationChange)) {
         // Fit the content width and keep the same content at the top edge.
-        const oldTop = (contentPadding - prevHeight / 2) * (1 - scale.value);
-        const nextTop = (contentPadding - height / 2) * (1 - layoutFit);
+        const oldTop = pageTopTranslateY(scale.value, prevHeight, contentPadding, 0, 0);
+        const nextTop = pageTopTranslateY(layoutFit, height, contentPadding, 0, 0);
         translateX.value = 0;
         translateY.value = nextTop + (prevHeight ? (translateY.value - oldTop) * layoutFit / scale.value : 0);
         scale.value = layoutFit;
@@ -243,8 +244,9 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       isClampingX, isClampingY, isMotionActive,
     }, onMotionStateChange, onTransformChange);
 
-    const applyZoomTarget = useCallback((nextScale: number, nextTranslateX: number, nextTranslateY: number) => {
-      applyTransition({ scale: nextScale, translateX: nextTranslateX, translateY: nextTranslateY }, true);
+    const applyZoomTarget = useCallback((nextScale: number, nextTranslateX: number, nextTranslateY: number,
+      animated = true) => {
+      applyTransition({ scale: nextScale, translateX: nextTranslateX, translateY: nextTranslateY }, animated);
       onZoomChange?.(nextScale);
     }, [applyTransition, onZoomChange]);
 
@@ -329,8 +331,7 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       if (wasPaged && target === pageIndex.value) return;
       const currentTranslateY = translateY.value;
       runOnUI(pageTransition.turnToPage)(target, -1, false, wasPaged ? null : currentTranslateY);
-      // pageTransition is recreated each render; the shared values it drives are stable.
-    }, [paged, pageHeight, pageCount, contentPadding]);
+    }, [paged, pageHeight, pageCount, contentPadding, pageTransition]);
 
     // Reset returns to 1x at the document top, or at the shown page's top in
     // horizontal paging, where the document top belongs to another page.
@@ -408,12 +409,9 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
         const bounds = paged
           ? bandBounds(target, pageIndex.value, width, height)
           : getTranslationBounds(target, width, height, contentWidth, contentHeight, contentPadding, isLandscape);
-        applyTransition({
-          scale: target,
-          translateX: isHorizontalLocked(target) ? 0 : clamp(zoom.translateX, bounds.minX, bounds.maxX),
-          translateY: clamp(zoom.translateY, bounds.minY, bounds.maxY),
-        }, animated);
-        onZoomChange?.(target);
+        applyZoomTarget(target,
+          isHorizontalLocked(target) ? 0 : clamp(zoom.translateX, bounds.minX, bounds.maxX),
+          clamp(zoom.translateY, bounds.minY, bounds.maxY), animated);
       },
       getPageIndex: () => pageIndex.value,
       setInkInputActive: (active: boolean) => {
@@ -422,7 +420,7 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
     }), [resetZoom, resetZoomAnimated, isZoomed, scale, translateX, translateY, containerWidth, containerHeight,
       isHorizontalLocked, paged, contentPadding, pageHeight, pageCount, bandBounds, pageIndex, applyTransition,
       pageTransition, fitScale, minScale, maxScale, contentWidth, contentHeight, isLandscape, applyZoomTarget,
-      inkInputActive, onZoomChange]);
+      inkInputActive]);
 
     const animatedStyle = useAnimatedStyle(() => {
       return {

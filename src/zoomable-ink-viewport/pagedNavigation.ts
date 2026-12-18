@@ -24,6 +24,22 @@ export const pageContentTop = (padding: number, pageIndex: number, pageHeight: n
 };
 
 /**
+ * translateY that puts the top of a page at the padded top edge of the
+ * viewport at the given scale. Scaling is about the viewport center.
+ */
+export const pageTopTranslateY = (
+  currentScale: number,
+  containerH: number,
+  padding: number,
+  pageIndex: number,
+  pageHeight: number,
+): number => {
+  'worklet';
+  const centerY = containerH / 2;
+  return padding - centerY - currentScale * (pageContentTop(padding, pageIndex, pageHeight) - centerY);
+};
+
+/**
  * Pan bounds that keep a single page of the stacked document in view. A page
  * taller than the viewport scrolls between its top and bottom edges; a shorter
  * page stays pinned to its top, exactly like the first page of a document.
@@ -42,7 +58,7 @@ export const getPageBandTranslationBounds = (
   const maxX = containerW > 0 && scaledContentW > 0 ? Math.abs(scaledContentW - containerW) / 2 : 0;
   const centerY = containerH / 2;
   const top = pageContentTop(padding, pageIndex, pageHeight);
-  const topPinnedY = padding - centerY - currentScale * (top - centerY);
+  const topPinnedY = pageTopTranslateY(currentScale, containerH, padding, pageIndex, pageHeight);
   const bottomPinnedY = containerH - padding - centerY - currentScale * (top + pageHeight - centerY);
   const fits = bottomPinnedY >= topPinnedY;
   return {

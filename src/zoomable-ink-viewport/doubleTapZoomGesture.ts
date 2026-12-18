@@ -5,7 +5,7 @@ import { clamp, type TranslationBounds } from './geometry';
 import { resolveDoubleTapZoom } from './zoomTargets';
 
 // RNGH PointerType.STYLUS.
-const STYLUS_POINTER = 1;
+export const STYLUS_POINTER = 1;
 const DOUBLE_TAP_MAX_DELAY_MS = 260;
 const DOUBLE_TAP_MAX_DISTANCE = 24;
 

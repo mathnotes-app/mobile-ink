@@ -209,14 +209,14 @@ private:
     InkSmoothingLevel smoothingLevel_ = InkSmoothingLevel::Low;
     InkSmoothingLevel strokeSmoothingLevel_ = InkSmoothingLevel::Low;
     InkVelocityEstimator penVelocity_;
-    // Raw pen position joined to the filtered stroke while a lagging
-    // smoothing level is active (see inkSmoothingConnectsLiveTip).
+    // Latched per stroke in touchBegan. Adaptive levels filter by pen speed
+    // and join the raw pen position (the live tip) to the filtered stroke.
+    bool strokeAppliesSmoothing_ = false;
+    bool strokeIsAdaptive_ = false;
     Point liveTipPoint_{};
-    bool hasLiveTipPoint_ = false;
-    bool strokeAppliesSmoothingLevel() const;
-    bool strokeConnectsLiveTip() const;
     void removeTransientPoints();
-    void appendLiveTip();
+    void updateLiveTip(const Point& smoothed, float rawX, float rawY);
+    bool pushIfDistinctFromLast(const Point& point);
     void commitLiveTip();
     bool currentStrokeUsesEnhancedPenProfile_ = false;
 

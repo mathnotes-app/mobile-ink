@@ -10,15 +10,14 @@ import { DEFAULT_CONTENT_PADDING, DEFAULT_PAGE_HEIGHT, DEFAULT_PAGE_WIDTH } from
 import { clonePage, getVisiblePageIndex, parseNotebookData } from './notebookPages';
 import { createBlankPage, BLANK_PAGE_PAYLOAD, pageHasContent, pageHasPdfBackground } from '../utils/pageGrowth';
 import { getRevealTranslateY, getRevealTargetScreenY } from '../utils/viewportTransform';
+import { pageTopTranslateY } from '../zoomable-ink-viewport/pagedNavigation';
 import { nextDocumentPrewarmTarget, resolveDocumentRenderTarget, type DocumentRenderTarget } from '../utils/documentRenderTarget';
 import { computeDataSignature } from '../utils/dataSignature';
 import { PageBackgrounds, PageBreaks } from './PageStack';
 import { selectionBoundsToTouchRect } from './selectionTouchRects';
-import { styles } from './styles';
+import { backdropColor, styles } from './styles';
 import { useInkInputSuppression } from '../zoomable-ink-viewport/useInkInputSuppression';
 
-const LIGHT_BACKDROP = StyleSheet.flatten(styles.root).backgroundColor as string;
-const DARK_BACKDROP = '#171717';
 
 export type ContinuousDocumentCanvasRef = InfiniteInkCanvasRef & {
   recordExternalEdit: (before: string, after: string) => Promise<boolean>;
@@ -195,7 +194,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
       // Keep the zoom and place the page top at the padded top edge.
       const scale = current?.scale ?? 1;
       viewport.current?.setTransform({ scale, translateX: 0, pageIndex: bounded, animated,
-        translateY: (contentPadding - (current?.containerHeight ?? 0) / 2) * (1 - scale) - bounded * pageHeight * scale });
+        translateY: pageTopTranslateY(scale, current?.containerHeight ?? 0, contentPadding, bounded, pageHeight) });
       return;
     }
     viewport.current?.setTransform({ scale: 1, translateX: 0, translateY: -(bounded * pageHeight + contentPadding),
@@ -306,12 +305,12 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     setRenderTarget(previous => previous.renderScale >= candidate.renderScale &&
       resolveDocumentRenderTarget(previous, transformRef.current, layout, true) === previous ? previous : candidate);
   }, [renderLayout]);
-  return <GestureHandlerRootView style={[styles.root, props.style, props.displayAppearance === 'dark' && { backgroundColor: DARK_BACKDROP }]}>
+  return <GestureHandlerRootView style={[styles.root, props.style, props.displayAppearance === 'dark' && { backgroundColor: backdropColor('dark') }]}>
     <ZoomableInkViewport ref={viewport} style={styles.viewport} minScale={props.minScale ?? 1} maxScale={props.maxScale ?? 5}
       contentWidth={pageWidth} contentHeight={documentHeight} contentPadding={contentPadding} isLandscape
       fitContentToWidth={props.fitPageToWidth} onPullPage={props.onPullPage}
       pageDirection={props.pageDirection} pageHeight={pageHeight} pageCount={pages.length} onPageIndexChange={showPage}
-      pageBackdropColor={props.displayAppearance === 'dark' ? DARK_BACKDROP : LIGHT_BACKDROP}
+      pageBackdropColor={backdropColor(props.displayAppearance)}
       doubleTapZoomEnabled={props.doubleTapZoomEnabled} doubleTapZoomFactor={props.doubleTapZoomFactor}
       fingerDrawingEnabled={props.fingerDrawingEnabled} enableMomentumScroll lockHorizontalPanNearFit
       onContentTap={props.fingerDrawingEnabled ? undefined : props.onContentTap}

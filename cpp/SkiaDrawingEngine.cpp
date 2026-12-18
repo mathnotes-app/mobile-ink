@@ -157,9 +157,10 @@ void SkiaDrawingEngine::touchBegan(
     lastSmoothedPoint_ = p;
     hasLastSmoothedPoint_ = true;
     strokeSmoothingLevel_ = smoothingLevel_;
+    strokeAppliesSmoothing_ = currentTool_ != "eraser" && currentTool_ != "select";
+    strokeIsAdaptive_ = strokeAppliesSmoothing_ && inkSmoothingIsAdaptive(strokeSmoothingLevel_);
     penVelocity_.reset(x, y, timestamp);
     liveTipPoint_ = p;
-    hasLiveTipPoint_ = strokeConnectsLiveTip();
 
     currentPath_.moveTo(x, y);
 
@@ -186,9 +187,10 @@ void SkiaDrawingEngine::touchMoved(
     std::lock_guard<std::recursive_mutex> lock(stateMutex_);
 
     if (currentPoints_.empty()) return;
-    // The joined pen tip is redrawn from each new sample. Android never calls
-    // clearPredictedPoints, so the engine withdraws it itself.
-    if (strokeConnectsLiveTip()) removeTransientPoints();
+    // Transient points (Pencil predictions, the live tip) are redrawn from
+    // each new sample. Android never calls clearPredictedPoints, so the
+    // engine withdraws them itself.
+    removeTransientPoints();
 
     if (hasActiveShapePreview_) {
         const Point& endpoint = currentPoints_.back();
@@ -210,14 +212,10 @@ void SkiaDrawingEngine::touchMoved(
     const bool enhancedPenProfile = usesEnhancedPenProfile(currentTool_, isPencilInput);
     const float legacyCoordinateSmoothingFactor = currentTool_ == "eraser" ? 1.0f :
         (enhancedPenProfile ? kPenCoordinateSmoothing : kDefaultCoordinateSmoothing);
-    float coordinateSmoothingFactor = legacyCoordinateSmoothingFactor;
-    if (strokeAppliesSmoothingLevel()) {
-        const float speed = penVelocity_.update(x, y, timestamp);
-        if (hasLastSmoothedPoint_) {
-            coordinateSmoothingFactor = inkSmoothingCoordinateFactor(
-                strokeSmoothingLevel_, legacyCoordinateSmoothingFactor, speed);
-        }
-    }
+    const float speed = strokeIsAdaptive_ ? penVelocity_.update(x, y, timestamp) : 0.0f;
+    const float coordinateSmoothingFactor = strokeAppliesSmoothing_
+        ? inkSmoothingCoordinateFactor(strokeSmoothingLevel_, legacyCoordinateSmoothingFactor, speed)
+        : legacyCoordinateSmoothingFactor;
     const float pressureSmoothingFactor = enhancedPenProfile
         ? kPenPressureSmoothing
         : kDefaultPressureSmoothing;
@@ -275,12 +273,7 @@ void SkiaDrawingEngine::touchMoved(
             };
             lastSmoothedPoint_ = p;
             hasLastSmoothedPoint_ = true;
-            if (hasLiveTipPoint_) {
-                liveTipPoint_ = p;
-                liveTipPoint_.x = x;
-                liveTipPoint_.y = y;
-                appendLiveTip();
-            }
+            updateLiveTip(p, x, y);
             return;
         }
     }
@@ -311,12 +304,7 @@ void SkiaDrawingEngine::touchMoved(
 
     lastSmoothedPoint_ = p;
     hasLastSmoothedPoint_ = true;
-    if (hasLiveTipPoint_) {
-        liveTipPoint_ = p;
-        liveTipPoint_.x = x;
-        liveTipPoint_.y = y;
-        appendLiveTip();
-    }
+    updateLiveTip(p, x, y);
 
     // Object Eraser Logic: Check for intersections during move
     if (currentTool_ == "eraser" && eraserMode_ == "object") {
@@ -355,7 +343,7 @@ void SkiaDrawingEngine::cancelLasso() {
     currentPoints_.clear();
     currentPath_.reset();
     hasLastSmoothedPoint_ = false;
-    hasLiveTipPoint_ = false;
+    strokeIsAdaptive_ = false;
     predictedPointCount_ = 0;
     currentStrokeUsesEnhancedPenProfile_ = false;
 }
@@ -399,7 +387,7 @@ void SkiaDrawingEngine::touchEnded(long timestamp) {
     }
 
     hasLastSmoothedPoint_ = false;
-    hasLiveTipPoint_ = false;
+    strokeIsAdaptive_ = false;
     predictedPointCount_ = 0;  // Reset prediction tracking
     currentStrokeUsesEnhancedPenProfile_ = false;
 }
@@ -459,39 +447,38 @@ void SkiaDrawingEngine::setSmoothingLevel(InkSmoothingLevel level) {
     smoothingLevel_ = level;
 }
 
-bool SkiaDrawingEngine::strokeAppliesSmoothingLevel() const {
-    return currentTool_ != "eraser" && currentTool_ != "select";
-}
-
-bool SkiaDrawingEngine::strokeConnectsLiveTip() const {
-    return strokeAppliesSmoothingLevel() && inkSmoothingConnectsLiveTip(strokeSmoothingLevel_);
-}
-
 void SkiaDrawingEngine::removeTransientPoints() {
     const size_t count = std::min(predictedPointCount_, currentPoints_.size());
     currentPoints_.erase(currentPoints_.end() - count, currentPoints_.end());
     predictedPointCount_ = 0;
 }
 
-// Transient points are withdrawn before the next sample and never baked into
-// the active-stroke cache, exactly like Pencil predictions.
-void SkiaDrawingEngine::appendLiveTip() {
-    if (currentPoints_.empty()) return;
-    const Point& last = currentPoints_.back();
-    if (std::hypot(liveTipPoint_.x - last.x, liveTipPoint_.y - last.y) < 0.01f) return;
-    currentPoints_.push_back(liveTipPoint_);
-    predictedPointCount_ += 1;
+bool SkiaDrawingEngine::pushIfDistinctFromLast(const Point& point) {
+    if (currentPoints_.empty()) return false;
+    const float dx = point.x - currentPoints_.back().x;
+    const float dy = point.y - currentPoints_.back().y;
+    if (dx * dx + dy * dy < 1e-4f) return false;
+    currentPoints_.push_back(point);
+    return true;
+}
+
+// Adaptive levels join the raw pen position to the filtered stroke as a
+// transient point. Like Pencil predictions it is withdrawn before the next
+// sample and never baked into the active-stroke cache.
+void SkiaDrawingEngine::updateLiveTip(const Point& smoothed, float rawX, float rawY) {
+    if (!strokeIsAdaptive_) return;
+    liveTipPoint_ = smoothed;
+    liveTipPoint_.x = rawX;
+    liveTipPoint_.y = rawY;
+    if (pushIfDistinctFromLast(liveTipPoint_)) predictedPointCount_ += 1;
 }
 
 // The joined tip becomes the stroke's real end, so the saved stroke ends
 // where the pen lifted and matches the final live frame.
 void SkiaDrawingEngine::commitLiveTip() {
-    if (!hasLiveTipPoint_ || !strokeConnectsLiveTip() || hasActiveShapePreview_) return;
+    if (!strokeIsAdaptive_ || hasActiveShapePreview_) return;
     removeTransientPoints();
-    if (currentPoints_.empty()) return;
-    const Point& last = currentPoints_.back();
-    if (std::hypot(liveTipPoint_.x - last.x, liveTipPoint_.y - last.y) < 0.01f) return;
-    currentPoints_.push_back(liveTipPoint_);
+    pushIfDistinctFromLast(liveTipPoint_);
 }
 
 bool SkiaDrawingEngine::updateActiveShapePreviewForPoint(float x, float y) {
@@ -548,13 +535,7 @@ bool SkiaDrawingEngine::updateActiveShapePreviewForPoint(float x, float y) {
 void SkiaDrawingEngine::clearPredictedPoints() {
     std::lock_guard<std::recursive_mutex> lock(stateMutex_);
 
-    if (predictedPointCount_ > 0 && currentPoints_.size() >= predictedPointCount_) {
-        currentPoints_.erase(
-            currentPoints_.end() - predictedPointCount_,
-            currentPoints_.end()
-        );
-        predictedPointCount_ = 0;
-    }
+    removeTransientPoints();
 }
 
 // PREDICTIVE TOUCH: Add a predicted point from Apple Pencil
@@ -576,7 +557,7 @@ void SkiaDrawingEngine::addPredictedPoint(
     // Predictions continue from the last point on screen. Above Low that is
     // the raw pen tip, so filtering them again would pull the tip backward.
     const float coordinateSmoothingFactor =
-        strokeAppliesSmoothingLevel() && strokeSmoothingLevel_ != InkSmoothingLevel::Low
+        strokeAppliesSmoothing_ && strokeSmoothingLevel_ != InkSmoothingLevel::Low
         ? 1.0f
         : (enhancedPenProfile ? kPenCoordinateSmoothing : kDefaultCoordinateSmoothing);
     const float pressureSmoothingFactor = enhancedPenProfile
