@@ -2,13 +2,22 @@
 
 All notable changes to `@mathnotes/mobile-ink` will be documented here.
 
-## [0.3.16] - 2026-12-18
+## [0.3.17] - 2026-12-18
 
 - Android: give each stroke to a single pointer, so a resting palm or extra fingers never feed or end it, and a stylus (S Pen, USI) that lands while a finger owns a stroke replaces that stroke.
 - Android: add `MobileInkBackgroundView`, the native page paper behind continuous documents. Android previously drew a flat colour, so ruled, grid, dotted and graph paper showed no pattern and imported PDF pages were blank. Patterns match iOS; PDF pages render off the main thread at up to 2048 px, with the iOS dark-mode treatment.
 - Android: queue a document load until the drawing engine exists instead of failing it. The engine is created when the TextureView surface becomes available, so reopening a notebook on a slow device left its saved ink unloaded and the canvas read-only. Loads no longer block the UI thread on the GL thread.
 - Android: report `onDrawingBegin` coordinates and ink selection bounds in dp, matching iOS points; pixel values attributed strokes to later pages and misplaced selection touch rects.
 - Android: discard, instead of committing, strokes that Android 13+ cancels as accidental palm touches (`FLAG_CANCELED`), via a new shared `SkiaDrawingEngine::cancelStroke()`.
+
+## [0.3.16] - 2026-12-18
+
+All additions are opt-in; defaults behave exactly as in 0.3.15.
+
+- Add `smoothingLevel` (`off`, `low`, `medium`, `high`) to the canvases and `NativeInkCanvas`, applied to live input in the shared C++ engine on iOS and Android. `low` is the historical filter and the default. `medium` and `high` adapt to pen speed and keep the live stroke joined to the pen tip; that join becomes the saved stroke's end, so saved ink matches the last frame drawn.
+- Add `pageDirection="horizontal"` to `InfiniteInkCanvas`, `ContinuousDocumentCanvas` and `ZoomableInkViewport`: one page at a time with swipe-to-turn and paging snap. Drawing, lasso, erasing, zoom, page add, `scrollToPage`, PDF backgrounds and export use the same document coordinates and saved data as vertical scrolling.
+- Add finger double-tap zoom (`doubleTapZoomEnabled`, `doubleTapZoomFactor`) and an imperative `zoomTo(scale | 'fit')` with `getFitScale()`.
+- Add `fitPageToWidth` and `onPullPage`, which replace host patches that fit the page width on layout, keep zoom on `scrollToPage`, and add a page when the user pulls past the end.
 
 ## [0.3.14] - 2026-11-19
 

@@ -8,7 +8,7 @@ import type {
   NativeInkCanvasProps,
   NativeInkCanvasRef,
 } from "../NativeInkCanvas";
-import type { NativeSelectionBounds, NotebookPage, ToolType } from "../types";
+import type { InkSmoothingLevel, NativeSelectionBounds, NotebookPage, ToolType } from "../types";
 
 export type ContinuousEnginePoolAssignment = {
   page: NotebookPage;
@@ -68,6 +68,8 @@ export type ContinuousEnginePoolProps = {
   renderBackend?: NativeInkRenderBackend;
   pdfBackgroundBaseUri: string | undefined;
   fingerDrawingEnabled: boolean;
+  holdToShapeEnabled?: boolean;
+  smoothingLevel?: InkSmoothingLevel;
   getToolState: () => ContinuousEnginePoolToolState;
   onCanvasReady: () => void;
   onAssignmentReady?: (assignmentKey: string) => void;
@@ -133,6 +135,8 @@ export type PooledCanvasSlotProps = {
   renderBackend?: NativeInkRenderBackend;
   pdfBackgroundBaseUri?: string;
   drawingPolicy: "anyinput" | "pencilonly";
+  holdToShapeEnabled?: boolean;
+  smoothingLevel?: InkSmoothingLevel;
   getToolState: () => ContinuousEnginePoolToolState;
   onCanvasReady?: () => void;
   onSlotLoaded: (

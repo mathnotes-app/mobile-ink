@@ -5,7 +5,7 @@ import type {
   NativeInkBenchmarkResult,
   NativeInkRenderBackend,
 } from "../benchmark";
-import type { NativeSelectionBounds } from "../types";
+import type { InkSmoothingLevel, NativeSelectionBounds } from "../types";
 
 export interface NativeInkCanvasProps {
   style?: ViewStyle;
@@ -39,6 +39,8 @@ export interface NativeInkCanvasProps {
   drawingPolicy?: "default" | "anyinput" | "pencilonly";
   /** Whether holding a stroke converts it to a recognized shape. Defaults to true. */
   holdToShapeEnabled?: boolean;
+  /** Live ink stabilization; defaults to "low", the historical filter. */
+  smoothingLevel?: InkSmoothingLevel;
   /** Reuse cached ink at an approximate resolution while the viewport moves. */
   viewportMotionActive?: boolean;
   /** iOS only: Fired when Apple Pencil barrel is double-tapped (2nd gen+) */

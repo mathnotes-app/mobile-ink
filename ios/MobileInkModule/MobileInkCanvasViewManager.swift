@@ -32,6 +32,9 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
   @objc var holdToShapeEnabled: Bool = true {
     didSet { drawingView?.holdToShapeEnabled = holdToShapeEnabled }
   }
+  @objc var smoothingLevel: NSString = "low" {
+    didSet { drawingView?.smoothingLevel = smoothingLevel as String }
+  }
   @objc var viewportMotionActive: Bool = false {
     didSet { drawingView?.viewportMotionActive = viewportMotionActive }
   }
@@ -160,6 +163,7 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
   func setDrawingView(_ view: MobileInkCanvasView) {
     self.drawingView = view
     view.holdToShapeEnabled = holdToShapeEnabled
+    view.smoothingLevel = smoothingLevel as String
     view.viewportMotionActive = viewportMotionActive
     view.onImageLayersError = onImageLayersError
     view.onImageLayersReady = onImageLayersReady

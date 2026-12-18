@@ -23,6 +23,7 @@
 #include <mutex>
 #include <cstdint>
 #include "DrawingTypes.h"
+#include "InputSmoothing.h"
 
 class GrDirectContext;
 
@@ -58,6 +59,8 @@ public:
     void cancelLasso();
     bool updateHoldShapePreview(long timestamp);
     void setHoldToShapeEnabled(bool enabled);
+    // Takes effect at the next stroke; a stroke in progress keeps its level.
+    void setSmoothingLevel(InkSmoothingLevel level);
 
     // Predictive touch support (Apple Pencil low-latency rendering)
     void clearPredictedPoints();  // Remove predicted points before adding new actual data
@@ -206,6 +209,18 @@ private:
     // Input smoothing for reducing jitter
     Point lastSmoothedPoint_;
     bool hasLastSmoothedPoint_;
+    InkSmoothingLevel smoothingLevel_ = InkSmoothingLevel::Low;
+    InkSmoothingLevel strokeSmoothingLevel_ = InkSmoothingLevel::Low;
+    InkVelocityEstimator penVelocity_;
+    // Latched per stroke in touchBegan. Adaptive levels filter by pen speed
+    // and join the raw pen position (the live tip) to the filtered stroke.
+    bool strokeAppliesSmoothing_ = false;
+    bool strokeIsAdaptive_ = false;
+    Point liveTipPoint_{};
+    void removeTransientPoints();
+    void updateLiveTip(const Point& smoothed, float rawX, float rawY);
+    bool pushIfDistinctFromLast(const Point& point);
+    void commitLiveTip();
     bool currentStrokeUsesEnhancedPenProfile_ = false;
 
     // Predictive touch: tracks how many trailing points are predictions (not actual input)
