@@ -2,6 +2,15 @@
 
 All notable changes to `@mathnotes/mobile-ink` will be documented here.
 
+## [0.3.16] - 2026-12-18
+
+All additions are opt-in; defaults behave exactly as in 0.3.15.
+
+- Add `smoothingLevel` (`off`, `low`, `medium`, `high`) to the canvases and `NativeInkCanvas`, applied to live input in the shared C++ engine on iOS and Android. `low` is the historical filter and the default. `medium` and `high` adapt to pen speed and keep the live stroke joined to the pen tip; that join becomes the saved stroke's end, so saved ink matches the last frame drawn.
+- Add `pageDirection="horizontal"` to `InfiniteInkCanvas`, `ContinuousDocumentCanvas` and `ZoomableInkViewport`: one page at a time with swipe-to-turn and paging snap. Drawing, lasso, erasing, zoom, page add, `scrollToPage`, PDF backgrounds and export use the same document coordinates and saved data as vertical scrolling.
+- Add finger double-tap zoom (`doubleTapZoomEnabled`, `doubleTapZoomFactor`) and an imperative `zoomTo(scale | 'fit')` with `getFitScale()`.
+- Add `fitPageToWidth` and `onPullPage`, which replace host patches that fit the page width on layout, keep zoom on `scrollToPage`, and add a page when the user pulls past the end.
+
 ## [0.3.14] - 2026-11-19
 
 - Render iOS PDF backgrounds in bounded, zoom-aware tiles so detailed vector documents remain legible at higher magnifications.
