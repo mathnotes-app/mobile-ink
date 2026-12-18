@@ -74,6 +74,11 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     // A document load waiting for the drawing engine; touched only on the GL thread.
     private class PendingDrawingLoad(val data: ByteArray?, val onComplete: (Boolean) -> Unit)
     private var pendingDrawingLoad: PendingDrawingLoad? = null
+    // Ink serialized when the view leaves the window. React can detach and
+    // re-attach the same view (e.g. when its parent re-lays out); the GL
+    // surface and engine are torn down then, and this restores the drawing
+    // into the next engine. Touched only on the GL thread.
+    private var detachedDrawing: ByteArray? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // Pointer that owns the current stroke; see onTouchEvent.
@@ -464,8 +469,12 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         applyCurrentToolToEngine(drawingEngine)
         applyRenderViewport()
 
-        if (preservedDrawing != null && preservedDrawing.isNotEmpty()) {
-            deserializeDrawing(drawingEngine, preservedDrawing)
+        val restoredDrawing = preservedDrawing ?: detachedDrawing
+        detachedDrawing = null
+        if (restoredDrawing != null && restoredDrawing.isNotEmpty()) {
+            if (!deserializeDrawing(drawingEngine, restoredDrawing)) {
+                android.util.Log.e("MobileInkCanvasView", "Failed to restore drawing into the new engine")
+            }
             applyRenderViewport()
         }
 
@@ -652,11 +661,13 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         }
 
         runOnGlThreadSync(2000) {
-            pendingDrawingLoad?.let { load ->
-                pendingDrawingLoad = null
-                mainHandler.post { load.onComplete(false) }
-            }
             if (drawingEngine != 0L) {
+                detachedDrawing = try {
+                    serializeDrawing(drawingEngine)
+                } catch (e: Exception) {
+                    android.util.Log.e("MobileInkCanvasView", "Failed to preserve drawing on detach", e)
+                    null
+                }
                 if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
                     makeRenderContextCurrent()
                     releaseGaneshContext(drawingEngine)
