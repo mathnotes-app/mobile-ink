@@ -71,6 +71,11 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private var lastDragX: Float = 0f
     private var lastDragY: Float = 0f
 
+    // A document load waiting for the drawing engine; touched only on the GL thread.
+    private class PendingDrawingLoad(val data: ByteArray?, val onComplete: (Boolean) -> Unit)
+    private var pendingDrawingLoad: PendingDrawingLoad? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     // Pointer that owns the current stroke; see onTouchEvent.
     private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
 
@@ -466,6 +471,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
 
         resetTransientInteractionState()
         post { emitSelectionChange() }
+        applyPendingDrawingLoad()
     }
 
     private fun renderFrame() {
@@ -646,6 +652,10 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         }
 
         runOnGlThreadSync(2000) {
+            pendingDrawingLoad?.let { load ->
+                pendingDrawingLoad = null
+                mainHandler.post { load.onComplete(false) }
+            }
             if (drawingEngine != 0L) {
                 if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
                     makeRenderContextCurrent()
@@ -1152,27 +1162,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     }
 
     fun clear() {
-        clearCanvasForLoad()
-        sendEvent("onDrawingChange", Arguments.createMap())
-    }
-
-    fun clearCanvasForLoad(): Boolean {
-        val success = runOnGlThreadSync {
-            if (drawingEngine != 0L) {
-                clearCanvas(drawingEngine)
-                true
-            } else {
-                false
-            }
-        } ?: false
-
-        if (success) {
-            resetTransientInteractionState()
-            requestInkRender()
-            emitSelectionChange()
-        }
-
-        return success
+        loadDrawingWhenReady(null) { sendEvent("onDrawingChange", Arguments.createMap()) }
     }
 
     fun clearCanvasAsyncForLoad() {
@@ -1454,16 +1444,55 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         }
     }
 
-    fun deserializeDrawing(data: ByteArray): Boolean {
-        val success = runOnGlThreadSync {
-            if (drawingEngine != 0L) deserializeDrawing(drawingEngine, data) else false
-        } ?: false
-        if (success) {
-            resetTransientInteractionState()
-            requestInkRender()
-            emitSelectionChange()
+    /**
+     * Loads a serialized drawing ([data], or a cleared canvas when null) as
+     * soon as the drawing engine exists. The engine is created only after the
+     * TextureView's surface becomes available, which on a slow device can be
+     * well after React asks for the document; loading then used to fail and
+     * left the canvas blank and read-only. A newer load replaces an older
+     * pending one, which completes with false. Completes on the main thread
+     * without blocking it.
+     */
+    fun loadDrawingWhenReady(data: ByteArray?, onComplete: (Boolean) -> Unit) {
+        val load = PendingDrawingLoad(data, onComplete)
+        queueEvent {
+            pendingDrawingLoad?.let { replaced -> mainHandler.post { replaced.onComplete(false) } }
+            pendingDrawingLoad = load
+            applyPendingDrawingLoad()
         }
-        return success
+        mainHandler.postDelayed({
+            queueEvent {
+                if (pendingDrawingLoad === load) {
+                    pendingDrawingLoad = null
+                    android.util.Log.w("MobileInkCanvasView", "Drawing load timed out waiting for the drawing engine")
+                    mainHandler.post { load.onComplete(false) }
+                }
+            }
+        }, PENDING_LOAD_TIMEOUT_MS)
+    }
+
+    /** Runs on the GL thread once a load is pending and the engine exists. */
+    private fun applyPendingDrawingLoad() {
+        val load = pendingDrawingLoad ?: return
+        val engine = drawingEngine
+        if (engine == 0L) return
+        pendingDrawingLoad = null
+        val data = load.data
+        val success = if (data == null) {
+            clearCanvas(engine)
+            true
+        } else {
+            deserializeDrawing(engine, data)
+        }
+        if (!success) android.util.Log.w("MobileInkCanvasView", "Drawing load could not deserialize the document")
+        mainHandler.post {
+            if (success) {
+                resetTransientInteractionState()
+                requestInkRender()
+                emitSelectionChange()
+            }
+            load.onComplete(success)
+        }
     }
 
     fun getBase64PngData(scale: Float): String? {
@@ -1597,6 +1626,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private external fun renderToPixelsScaled(engine: Long, bitmap: Bitmap, scale: Float)
 
     companion object {
+        private const val PENDING_LOAD_TIMEOUT_MS = 15_000L
         private const val SNAPSHOT_CLAIMED = -1L
         private var libraryLoaded = false
 

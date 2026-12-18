@@ -89,6 +89,21 @@ class MobileInkModule(private val reactContext: ReactApplicationContext) :
         return getView(viewTag)
     }
 
+    /**
+     * Loads {"pages":{"0":"<base64>"}} into [view] once its engine exists and
+     * resolves [promise] with the result. Missing page data clears the canvas.
+     */
+    private fun loadDocumentJson(view: MobileInkCanvasView, json: JSONObject, promise: Promise) {
+        val base64 = json.optJSONObject("pages")?.optString("0", "").orEmpty()
+        val data = if (base64.isEmpty()) {
+            LayerOrderMetadata.apply(json, byteArrayOf())
+            null
+        } else {
+            LayerOrderMetadata.apply(json, Base64.decode(base64, Base64.DEFAULT))
+        }
+        view.loadDrawingWhenReady(data) { success -> promise.resolve(success) }
+    }
+
     private fun fileFromBridgePath(filePath: String): File {
         if (filePath.startsWith("file://")) {
             val uriPath = Uri.parse(filePath).path
@@ -272,29 +287,7 @@ class MobileInkModule(private val reactContext: ReactApplicationContext) :
                     return@runOnUiQueueThread
                 }
 
-                // Parse JSON format: {"pages":{"0":"<base64>"}}
-                val json = JSONObject(jsonString)
-                val pages = json.optJSONObject("pages")
-                if (pages == null) {
-                    LayerOrderMetadata.apply(json, byteArrayOf())
-                    promise.resolve(view.clearCanvasForLoad())
-                    return@runOnUiQueueThread
-                }
-
-                // Get page 0 data (current page)
-                val base64 = pages.optString("0", "")
-                if (base64.isEmpty()) {
-                    LayerOrderMetadata.apply(json, byteArrayOf())
-                    promise.resolve(view.clearCanvasForLoad())
-                    return@runOnUiQueueThread
-                }
-
-                // Decode and load
-                val data = LayerOrderMetadata.apply(json, Base64.decode(base64, Base64.DEFAULT))
-
-                // deserializeDrawing is now synchronous (waits for GL thread)
-                val success = view.deserializeDrawing(data)
-                promise.resolve(success)
+                loadDocumentJson(view, JSONObject(jsonString), promise)
             } catch (e: Exception) {
                 android.util.Log.e("MobileInkModule", "loadBase64Data: exception", e)
                 promise.resolve(false)
@@ -395,24 +388,7 @@ class MobileInkModule(private val reactContext: ReactApplicationContext) :
                         return@runOnUiQueueThread
                     }
 
-                    val json = JSONObject(body)
-                    val pages = json.optJSONObject("pages")
-                    if (pages == null) {
-                        LayerOrderMetadata.apply(json, byteArrayOf())
-                        promise.resolve(view.clearCanvasForLoad())
-                        return@runOnUiQueueThread
-                    }
-
-                    val base64 = pages.optString("0", "")
-                    if (base64.isEmpty()) {
-                        LayerOrderMetadata.apply(json, byteArrayOf())
-                        promise.resolve(view.clearCanvasForLoad())
-                        return@runOnUiQueueThread
-                    }
-
-                    val data = LayerOrderMetadata.apply(json, Base64.decode(base64, Base64.DEFAULT))
-                    val success = view.deserializeDrawing(data)
-                    promise.resolve(success)
+                    loadDocumentJson(view, JSONObject(body), promise)
                 } catch (e: Exception) {
                     android.util.Log.e("MobileInkModule", "loadEngineFromFile: deserialize exception", e)
                     promise.reject("LOAD_DATA_ERROR", e.message ?: "deserialize failed", e)
