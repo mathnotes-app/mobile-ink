@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { PixelRatio, View } from "react-native";
+import { PixelRatio, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ContinuousEnginePool } from "./ContinuousEnginePool";
 import type {
@@ -37,6 +37,7 @@ import {
 } from "./infinite-ink-canvas/notebookPages";
 import { PageBackgrounds, PageBreaks } from "./infinite-ink-canvas/PageStack";
 import { styles } from "./infinite-ink-canvas/styles";
+import { useInkInputSuppression } from "./zoomable-ink-viewport/useInkInputSuppression";
 import { selectionBoundsToTouchRect } from "./infinite-ink-canvas/selectionTouchRects";
 import type {
   InfiniteInkCanvasProps,
@@ -91,6 +92,9 @@ const withCapturedPageData = (
   };
 };
 
+const LIGHT_BACKDROP = StyleSheet.flatten(styles.root).backgroundColor as string;
+const DARK_BACKDROP = "#171717";
+
 function InfiniteInkCanvasImpl(
   {
     style,
@@ -103,9 +107,16 @@ function InfiniteInkCanvasImpl(
     renderBackend = DEFAULT_NATIVE_INK_RENDER_BACKEND,
     pdfBackgroundBaseUri,
     fingerDrawingEnabled = false,
+    holdToShapeEnabled,
+    smoothingLevel,
     toolState,
     minScale = 1,
     maxScale = 5,
+    pageDirection = "vertical",
+    doubleTapZoomEnabled = false,
+    doubleTapZoomFactor,
+    fitPageToWidth = false,
+    onPullPage,
     contentPadding = DEFAULT_CONTENT_PADDING,
     showPageLabels = true,
     overlay,
@@ -216,8 +227,17 @@ function InfiniteInkCanvasImpl(
     void assignEnginesToPage(boundedPageIndex).catch(reportAssignmentFailure);
   }, [reportAssignmentFailure, assignEnginesToPage, setCurrentPage]);
 
+  const horizontal = pageDirection === "horizontal";
+  const setInkInputActive = useInkInputSuppression(viewportRef);
+
   const commitLatestViewportPage = useCallback(() => {
     const transform = latestTransformRef.current;
+    if (horizontal) {
+      // Horizontal paging reports its page; the viewport center can sit in a
+      // masked neighbor when a page is shorter than the viewport.
+      commitViewportPage(viewportRef.current?.getPageIndex() ?? currentPageIndexRef.current);
+      return;
+    }
     if (!transform) {
       commitViewportPage(currentPageIndexRef.current);
       return;
@@ -231,7 +251,7 @@ function InfiniteInkCanvasImpl(
         contentPadding,
       ),
     );
-  }, [commitViewportPage, contentPadding, pageHeight]);
+  }, [commitViewportPage, contentPadding, horizontal, pageHeight]);
 
   const updateNativeRenderViewport = useCallback((transform: InfiniteInkViewportTransform) => {
     const nextRenderScale = quantizeNativeRenderScale(
@@ -259,12 +279,14 @@ function InfiniteInkCanvasImpl(
   const handleTransformChange = useCallback((transform: InfiniteInkViewportTransform) => {
     latestTransformRef.current = transform;
     onTransformChange?.(transform);
-    const visiblePageIndex = getVisiblePageIndex(
-      transform,
-      pageHeight,
-      pagesRef.current.length,
-      contentPadding,
-    );
+    const visiblePageIndex = horizontal
+      ? viewportRef.current?.getPageIndex() ?? currentPageIndexRef.current
+      : getVisiblePageIndex(
+        transform,
+        pageHeight,
+        pagesRef.current.length,
+        contentPadding,
+      );
     setVisibleBackgroundPageIndex(visiblePageIndex);
     if (isMovingRef.current) {
       return;
@@ -275,6 +297,7 @@ function InfiniteInkCanvasImpl(
   }, [
     commitViewportPage,
     contentPadding,
+    horizontal,
     onTransformChange,
     pageHeight,
     updateNativeRenderViewport,
@@ -333,18 +356,22 @@ function InfiniteInkCanvasImpl(
     ));
   }, [replacePages]);
 
+  const handleDrawingBegin = useCallback(() => setInkInputActive(true), [setInkInputActive]);
+
   const handleDrawingChange = useCallback((pageId: string) => {
+    setInkInputActive(false);
     dirtyPageIdsRef.current.add(pageId);
     lastEditedPageIdRef.current = pageId;
     ensureSingleTrailingBlankPage();
     onDrawingChange?.(pageId);
-  }, [ensureSingleTrailingBlankPage, onDrawingChange]);
+  }, [ensureSingleTrailingBlankPage, onDrawingChange, setInkInputActive]);
 
   const handleSelectionChange = useCallback((
     pageId: string,
     count: number,
     bounds: NativeSelectionBounds | null,
   ) => {
+    setInkInputActive(false);
     if (count > 0 && bounds && bounds.width > 0 && bounds.height > 0) {
       activeSelectionPageIdRef.current = pageId;
       const pageIndex = pagesRef.current.findIndex((page) => page.id === pageId);
@@ -367,7 +394,7 @@ function InfiniteInkCanvasImpl(
       setSelectionTouchRects([]);
     }
     onSelectionChange?.(pageId, count, bounds);
-  }, [contentPadding, onSelectionChange, pageHeight, pageWidth]);
+  }, [contentPadding, onSelectionChange, pageHeight, pageWidth, setInkInputActive]);
 
   const getActiveSlot = useCallback(() => {
     const lastEditedPageId = lastEditedPageIdRef.current;
@@ -434,13 +461,28 @@ function InfiniteInkCanvasImpl(
     setCurrentPage(boundedPageIndex);
     setVisibleBackgroundPageIndex(boundedPageIndex);
     void assignEnginesToPage(boundedPageIndex).catch(reportAssignmentFailure);
+    const current = viewportRef.current?.getTransform();
+    if (fitPageToWidth) {
+      // Keep the zoom and place the page top at the padded top edge.
+      const scale = current?.scale ?? 1;
+      viewportRef.current?.setTransform({
+        scale,
+        translateX: 0,
+        translateY: (contentPadding - (current?.containerHeight ?? 0) / 2) * (1 - scale) -
+          boundedPageIndex * pageHeight * scale,
+        pageIndex: boundedPageIndex,
+        animated,
+      });
+      return;
+    }
     viewportRef.current?.setTransform({
       scale: 1,
       translateX: 0,
       translateY: -(boundedPageIndex * pageHeight + contentPadding),
+      pageIndex: boundedPageIndex,
       animated,
     });
-  }, [reportAssignmentFailure, assignEnginesToPage, contentPadding, pageHeight, setCurrentPage]);
+  }, [reportAssignmentFailure, assignEnginesToPage, contentPadding, fitPageToWidth, pageHeight, setCurrentPage]);
 
   const revealPagePosition = useCallback((pageIndex: number, pageY: number, animated = true) => {
     const boundedPageIndex = Math.max(
@@ -468,6 +510,7 @@ function InfiniteInkCanvasImpl(
         scale,
         containerHeight,
       ),
+      pageIndex: boundedPageIndex,
       animated,
     });
   }, [reportAssignmentFailure, assignEnginesToPage, contentPadding, pageHeight, setCurrentPage]);
@@ -524,6 +567,7 @@ function InfiniteInkCanvasImpl(
         scale: 1,
         translateX: 0,
         translateY: 0,
+        pageIndex: 0,
         animated: false,
       });
       await assignEnginesToPage(0);
@@ -568,6 +612,8 @@ function InfiniteInkCanvasImpl(
     },
     getCurrentPageIndex: () => currentPageIndexRef.current,
     scrollToPage,
+    zoomTo: (scale, options) => viewportRef.current?.zoomTo(scale, options),
+    getFitScale: () => viewportRef.current?.getFitScale() ?? 1,
     runBenchmark: async (options) => {
       const activeSlot = getCurrentPageSlot();
       if (!activeSlot?.runBenchmark) {
@@ -636,6 +682,15 @@ function InfiniteInkCanvasImpl(
         contentHeight={contentHeight}
         contentPadding={contentPadding}
         isLandscape={true}
+        fitContentToWidth={fitPageToWidth}
+        onPullPage={onPullPage}
+        pageDirection={pageDirection}
+        pageHeight={pageHeight}
+        pageCount={pages.length}
+        onPageIndexChange={commitViewportPage}
+        pageBackdropColor={displayAppearance === 'dark' ? DARK_BACKDROP : LIGHT_BACKDROP}
+        doubleTapZoomEnabled={doubleTapZoomEnabled}
+        doubleTapZoomFactor={doubleTapZoomFactor}
         fingerDrawingEnabled={fingerDrawingEnabled}
         onContentTap={fingerDrawingEnabled ? undefined : onContentTap}
         enableMomentumScroll={true}
@@ -675,10 +730,13 @@ function InfiniteInkCanvasImpl(
               renderBackend={renderBackend}
               pdfBackgroundBaseUri={pdfBackgroundBaseUri}
               fingerDrawingEnabled={fingerDrawingEnabled}
+              holdToShapeEnabled={holdToShapeEnabled}
+              smoothingLevel={smoothingLevel}
               getToolState={getToolState}
               onCanvasReady={handleCanvasReady}
               onPerPageDrawingChange={handleDrawingChange}
               onPerPageSelectionChange={handleSelectionChange}
+              onDrawingBegin={handleDrawingBegin}
               onPencilDoubleTap={onPencilDoubleTap}
               registerPerPageSlot={registerPerPageSlot}
               shouldCaptureBeforeReassign={shouldCaptureBeforeReassign}

@@ -8,12 +8,20 @@ const mockClear = jest.fn();
 const mockRecordExternal = jest.fn(async () => true);
 let mockProps: any;
 let mockViewportProps: any;
+const mockViewportApi = {
+  setTransform: jest.fn(),
+  setInkInputActive: jest.fn(),
+  zoomTo: jest.fn(),
+  getFitScale: jest.fn(() => 1.5),
+  getPageIndex: jest.fn(() => 0),
+  getTransform: jest.fn(() => ({ scale: 1.5, translateX: 0, translateY: -40, containerWidth: 900, containerHeight: 700 })),
+};
 jest.mock('react-native-gesture-handler', () => ({ GestureHandlerRootView: require('react-native').View }));
 jest.mock('../PageStack', () => ({ PageBackgrounds: () => null, PageBreaks: () => null }));
 jest.mock('../../ZoomableInkViewport', () => ({ __esModule: true,
   default: require('react').forwardRef((props: any, ref: any) => {
     mockViewportProps = props;
-    require('react').useImperativeHandle(ref, () => ({ setTransform: jest.fn() }));
+    require('react').useImperativeHandle(ref, () => mockViewportApi);
     return <>{props.children}</>;
   }),
 }));
@@ -292,4 +300,85 @@ it('excludes host overlay gestures from viewport panning while keeping blank mar
   expect(mockViewportProps.blockedTouchRects).toEqual(blockedTouchRects);
   expect(mockViewportProps.singleFingerPanBlocked).toBe(false);
   tree.unmount();
+});
+
+describe('horizontal paging, zoom and smoothing', () => {
+  const tool = { toolType: 'pen' as const, width: 2, color: '#000000', eraserMode: 'pixel' as const };
+  async function mount(extra: Record<string, unknown> = {}) {
+    const ref = React.createRef<ContinuousDocumentCanvasRef>();
+    const onCurrentPageChange = jest.fn();
+    const tree = render(<ContinuousDocumentCanvas ref={ref} initialData={data} pageHeight={1000} toolState={tool}
+      onCurrentPageChange={onCurrentPageChange} {...extra} />);
+    await act(async () => {});
+    return { ref, onCurrentPageChange, tree };
+  }
+
+  it('keeps vertical defaults when no new props are given', async () => {
+    const { tree } = await mount();
+    expect(mockViewportProps.pageDirection).toBeUndefined();
+    expect(mockViewportProps.doubleTapZoomEnabled).toBeUndefined();
+    expect(mockViewportProps.fitContentToWidth).toBeUndefined();
+    expect(mockProps.smoothingLevel).toBeUndefined();
+    tree.unmount();
+  });
+
+  it('passes paging, zoom and smoothing options to the viewport and native canvas', async () => {
+    const { tree } = await mount({ pageDirection: 'horizontal', doubleTapZoomEnabled: true,
+      doubleTapZoomFactor: 3, fitPageToWidth: true, smoothingLevel: 'high' });
+    expect(mockViewportProps).toMatchObject({ pageDirection: 'horizontal', pageHeight: 1000, pageCount: 2,
+      doubleTapZoomEnabled: true, doubleTapZoomFactor: 3, fitContentToWidth: true });
+    expect(mockProps.smoothingLevel).toBe('high');
+    tree.unmount();
+  });
+
+  it('takes the current page from the viewport, not the transform, in horizontal paging', async () => {
+    const { onCurrentPageChange, tree } = await mount({ pageDirection: 'horizontal' });
+    act(() => mockViewportProps.onTransformChange({ scale: 1, translateX: 0, translateY: -1500,
+      containerWidth: 600, containerHeight: 800 }));
+    expect(onCurrentPageChange).not.toHaveBeenCalled();
+    act(() => mockViewportProps.onPageIndexChange(1));
+    expect(onCurrentPageChange).toHaveBeenCalledWith(1);
+    tree.unmount();
+  });
+
+  it('scrolls to a page by index and keeps the zoom when fitting the page width', async () => {
+    const { ref, tree } = await mount({ pageDirection: 'horizontal', fitPageToWidth: true, contentPadding: 24 });
+    act(() => ref.current!.scrollToPage(1));
+    expect(mockViewportApi.setTransform).toHaveBeenLastCalledWith({ scale: 1.5, translateX: 0, pageIndex: 1,
+      animated: true, translateY: (24 - 350) * (1 - 1.5) - 1000 * 1.5 });
+    tree.unmount();
+  });
+
+  it('reveals positions on their page and forwards zoom presets', async () => {
+    const { ref, tree } = await mount({ pageDirection: 'horizontal' });
+    act(() => ref.current!.revealPagePosition(1, 200, false));
+    expect(mockViewportApi.setTransform.mock.calls.at(-1)?.[0]).toMatchObject({ pageIndex: 1, animated: false });
+    act(() => ref.current!.zoomTo('fit'));
+    expect(mockViewportApi.zoomTo).toHaveBeenCalledWith('fit', undefined);
+    expect(ref.current!.getFitScale()).toBe(1.5);
+    tree.unmount();
+  });
+
+  it('suppresses finger navigation while ink input is active', async () => {
+    const { tree } = await mount({ doubleTapZoomEnabled: true });
+    act(() => mockProps.onDrawingBegin({ nativeEvent: { x: 10, y: 10 } }));
+    expect(mockViewportApi.setInkInputActive).toHaveBeenLastCalledWith(true);
+    act(() => mockProps.onDrawingChange({ nativeEvent: {} }));
+    expect(mockViewportApi.setInkInputActive).toHaveBeenLastCalledWith(false);
+    act(() => mockProps.onDrawingBegin({ nativeEvent: { x: 10, y: 10 } }));
+    act(() => mockProps.onSelectionChange({ nativeEvent: { count: 0, bounds: null } }));
+    expect(mockViewportApi.setInkInputActive).toHaveBeenLastCalledWith(false);
+    tree.unmount();
+  });
+
+  it('lets a pull handler own page creation instead of appending after a stroke', async () => {
+    const onPullPage = jest.fn();
+    const onPagesChange = jest.fn();
+    const { tree } = await mount({ onPullPage, onPagesChange });
+    expect(mockViewportProps.onPullPage).toBe(onPullPage);
+    act(() => mockProps.onDrawingBegin({ nativeEvent: { x: 10, y: 1500 } }));
+    act(() => mockProps.onDrawingChange({ nativeEvent: { completedStrokeTool: 'pen' } }));
+    expect(onPagesChange.mock.calls.every(([pages]) => pages.length === 2)).toBe(true);
+    tree.unmount();
+  });
 });

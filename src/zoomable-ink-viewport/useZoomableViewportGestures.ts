@@ -11,10 +11,18 @@ import type { SharedValue } from "react-native-reanimated";
 import {
   viewportPointToContent,
   clamp,
-  clampTranslation,
   getTranslationBounds,
   shouldLockHorizontalTranslation as shouldLockHorizontalTranslationForLayout,
 } from "./geometry";
+import {
+  canSwipePages,
+  getPageBandTranslationBounds,
+  PAGE_SWIPE_AXIS_SLOP,
+  resolvePageSlideOffset,
+  resolvePageSwipe,
+} from "./pagedNavigation";
+import { createPageTransition } from "./pageTransition";
+import { createDoubleTapZoomGesture } from "./doubleTapZoomGesture";
 import type {
   TouchExclusionRect,
   ZoomableInkViewportProps,
@@ -35,6 +43,11 @@ type UseZoomableViewportGesturesParams = {
   onTransformChange?: ZoomableInkViewportProps["onTransformChange"];
   transformNotificationMinIntervalMs: number;
   onContentTap?: ZoomableInkViewportProps["onContentTap"];
+  onPageIndexChange?: ZoomableInkViewportProps["onPageIndexChange"];
+  onPullPage?: ZoomableInkViewportProps["onPullPage"];
+  applyZoomTarget: (scale: number, translateX: number, translateY: number) => void;
+  doubleTapZoomEnabled: boolean;
+  doubleTapZoomFactor: number;
   containerWidth: SharedValue<number>;
   containerHeight: SharedValue<number>;
   contentW: SharedValue<number>;
@@ -62,7 +75,26 @@ type UseZoomableViewportGesturesParams = {
   isClampingY: SharedValue<boolean>;
   isMotionActive: SharedValue<boolean>;
   lastTransformNotificationTs: SharedValue<number>;
+  pagedMode: SharedValue<boolean>;
+  pageIndex: SharedValue<number>;
+  pageHeightValue: SharedValue<number>;
+  pageCountValue: SharedValue<number>;
+  pageSlideX: SharedValue<number>;
+  isPageTransitioning: SharedValue<boolean>;
+  pageTransitionToken: SharedValue<number>;
+  pageSwipeAxis: SharedValue<number>;
+  pageSwipeOriginX: SharedValue<number>;
+  pullDistance: SharedValue<number>;
+  fitScale: SharedValue<number>;
+  inkInputActive: SharedValue<boolean>;
 };
+
+// pageSwipeAxis values for a pan in horizontal paging.
+const AXIS_UNDECIDED = 0;
+const AXIS_PAGE_SWIPE = 1;
+const AXIS_SCROLL = 2;
+// Deliberate drag past the end of the content that asks for a new page.
+const PULL_PAGE_DISTANCE = 72;
 
 export const useZoomableViewportGestures = ({
   enabled,
@@ -79,6 +111,11 @@ export const useZoomableViewportGestures = ({
   onTransformChange,
   transformNotificationMinIntervalMs,
   onContentTap,
+  onPageIndexChange,
+  onPullPage,
+  applyZoomTarget,
+  doubleTapZoomEnabled,
+  doubleTapZoomFactor,
   containerWidth,
   containerHeight,
   contentW,
@@ -106,17 +143,31 @@ export const useZoomableViewportGestures = ({
   isClampingY,
   isMotionActive,
   lastTransformNotificationTs,
+  pagedMode,
+  pageIndex,
+  pageHeightValue,
+  pageCountValue,
+  pageSlideX,
+  isPageTransitioning,
+  pageTransitionToken,
+  pageSwipeAxis,
+  pageSwipeOriginX,
+  pullDistance,
+  fitScale,
+  inkInputActive,
 }: UseZoomableViewportGesturesParams) => {
   const callbacks = useMemo(createViewportCallbacks, []);
   useLayoutEffect(() => {
     callbacks.update({onZoomChange, onGestureStateChange, onMotionStateChange,
-      onTransformChange, onContentTap});
+      onTransformChange, onContentTap, onPageIndexChange, onPullPage, applyZoomTarget});
     return () => callbacks.update(null);
   }, [callbacks, onZoomChange, onGestureStateChange, onMotionStateChange,
-    onTransformChange, onContentTap]);
+    onTransformChange, onContentTap, onPageIndexChange, onPullPage, applyZoomTarget]);
   const {notifyGestureStart, notifyGestureEnd, notifyMotionChange,
-    notifyTransformChange, notifyContentTap, notifyZoomChange} = callbacks;
+    notifyTransformChange, notifyContentTap, notifyZoomChange,
+    notifyPageIndexChange, notifyPullPage, notifyZoomTarget} = callbacks;
   const contentTapEnabled = !!onContentTap;
+  const pullPageEnabled = !!onPullPage;
 
   const isTouchBlocked = (x: number, y: number): boolean => {
     "worklet";
@@ -146,6 +197,21 @@ export const useZoomableViewportGestures = ({
       lockHorizontalPanNearFitValue.value,
       isLandscapeMode.value,
     );
+  };
+
+  const boundsForPage = (currentScale: number, page: number) => {
+    "worklet";
+    return getPageBandTranslationBounds(currentScale, containerWidth.value, containerHeight.value,
+      contentW.value, contentPad.value, page, pageHeightValue.value);
+  };
+
+  /** Pan bounds for the whole document, or for the shown page in horizontal paging. */
+  const currentBounds = (currentScale: number) => {
+    "worklet";
+    return pagedMode.value
+      ? boundsForPage(currentScale, pageIndex.value)
+      : getTranslationBounds(currentScale, containerWidth.value, containerHeight.value,
+        contentW.value, contentH.value, contentPad.value, isLandscapeMode.value);
   };
 
   const stopMomentumAnimations = () => {
@@ -181,7 +247,8 @@ export const useZoomableViewportGestures = ({
       isDecayingX.value ||
       isDecayingY.value ||
       isClampingX.value ||
-      isClampingY.value;
+      isClampingY.value ||
+      isPageTransitioning.value;
 
     if (isMotionActive.value === nextIsMoving) {
       return;
@@ -193,6 +260,25 @@ export const useZoomableViewportGestures = ({
     }
     runOnJS(notifyMotionChange)(nextIsMoving);
   };
+
+  const pageTransition = createPageTransition({
+    scale,
+    translateX,
+    translateY,
+    savedScale,
+    savedTranslateX,
+    savedTranslateY,
+    containerWidth,
+    pageIndex,
+    pageSlideX,
+    isPageTransitioning,
+    pageTransitionToken,
+    boundsForPage,
+    isHorizontalLocked: shouldLockHorizontalTranslation,
+    syncMotionState,
+    flushTransformChange,
+    notifyPageIndexChange,
+  });
 
   useAnimatedReaction(
     () => ({
@@ -241,8 +327,12 @@ export const useZoomableViewportGestures = ({
   const pinchGesture = useMemo(() => {
     return Gesture.Pinch()
       .enabled(enabled)
-      .onTouchesDown(() => {
+      .onTouchesDown((_event, stateManager) => {
         "worklet";
+        if (isPageTransitioning.value) {
+          stateManager.fail();
+          return;
+        }
         stopMomentumAnimations();
         syncMotionState();
       })
@@ -316,17 +406,11 @@ export const useZoomableViewportGestures = ({
         let newTranslateX = translateX.value + scaleRatio * dxFromCenter;
         let newTranslateY = translateY.value + scaleRatio * dyFromCenter;
 
-        const clampedTranslation = clampTranslation(
-          newTranslateX,
-          newTranslateY,
-          newScale,
-          containerWidth.value,
-          containerHeight.value,
-          contentW.value,
-          contentH.value,
-          contentPad.value,
-          isLandscapeMode.value
-        );
+        const pinchBounds = currentBounds(newScale);
+        const clampedTranslation = {
+          x: clamp(newTranslateX, pinchBounds.minX, pinchBounds.maxX),
+          y: clamp(newTranslateY, pinchBounds.minY, pinchBounds.maxY),
+        };
         const isZoomingOut = newScale < prevScale;
         newTranslateX = shouldLockHorizontalTranslation(newScale) && isZoomingOut
           ? 0
@@ -378,6 +462,10 @@ export const useZoomableViewportGestures = ({
       .minDistance(0)
       .onTouchesDown((event, stateManager) => {
         "worklet";
+        if (isPageTransitioning.value) {
+          stateManager.fail();
+          return;
+        }
         stopMomentumAnimations();
         syncMotionState();
 
@@ -452,6 +540,9 @@ export const useZoomableViewportGestures = ({
         savedTranslateY.value = translateY.value;
         lastPanTranslationX.value = 0;
         lastPanTranslationY.value = 0;
+        pullDistance.value = 0;
+        pageSwipeAxis.value = AXIS_UNDECIDED;
+        pageSwipeOriginX.value = 0;
       })
       .onUpdate((event) => {
         "worklet";
@@ -476,18 +567,31 @@ export const useZoomableViewportGestures = ({
         const dy = event.translationY - lastPanTranslationY.value;
         lastPanTranslationX.value = event.translationX;
         lastPanTranslationY.value = event.translationY;
+
+        if (pagedMode.value && pageSwipeAxis.value !== AXIS_SCROLL &&
+            canSwipePages(shouldLockHorizontalTranslation(scale.value), scale.value, contentW.value, containerWidth.value)) {
+          if (pageSwipeAxis.value === AXIS_UNDECIDED &&
+              Math.max(Math.abs(event.translationX), Math.abs(event.translationY)) >= PAGE_SWIPE_AXIS_SLOP) {
+            const horizontal = Math.abs(event.translationX) > Math.abs(event.translationY) * 1.2;
+            pageSwipeAxis.value = horizontal ? AXIS_PAGE_SWIPE : AXIS_SCROLL;
+            pageSwipeOriginX.value = event.translationX;
+          }
+          if (pageSwipeAxis.value === AXIS_PAGE_SWIPE) {
+            pageSlideX.value = resolvePageSlideOffset(event.translationX - pageSwipeOriginX.value,
+              pageIndex.value, pageCountValue.value, pullPageEnabled);
+            return;
+          }
+        }
+
         const newTranslateX = translateX.value + dx;
         const newTranslateY = translateY.value + dy;
 
-        const bounds = getTranslationBounds(
-          scale.value,
-          containerWidth.value,
-          containerHeight.value,
-          contentW.value,
-          contentH.value,
-          contentPad.value,
-          isLandscapeMode.value
-        );
+        const bounds = currentBounds(scale.value);
+        // Count only deliberate drag beyond the lower bound of the last page.
+        // Momentum, a pinch and an ordinary scroll to the last line never append.
+        const onLastPage = !pagedMode.value || pageIndex.value >= pageCountValue.value - 1;
+        pullDistance.value = pullPageEnabled && onLastPage && dy < 0 && newTranslateY < bounds.minY
+          ? pullDistance.value + Math.min(-dy, bounds.minY - newTranslateY) : 0;
 
         // If we're entering this frame already out of bounds (which
         // happens after pinch-zoom near the top of the screen leaves
@@ -532,16 +636,27 @@ export const useZoomableViewportGestures = ({
         isGesturingRef.value = false;
         runOnJS(notifyGestureEnd)();
 
+        if (pageSwipeAxis.value === AXIS_PAGE_SWIPE) {
+          pageSwipeAxis.value = AXIS_UNDECIDED;
+          const resolution = resolvePageSwipe(pageSlideX.value, event.velocityX, containerWidth.value,
+            pageIndex.value, pageCountValue.value, pullPageEnabled);
+          if (resolution.kind === "turn") {
+            pageTransition.turnToPage(resolution.targetPage, resolution.direction, true, null);
+          } else {
+            pageTransition.settlePageSlide();
+            if (resolution.kind === "pull") runOnJS(notifyPullPage)();
+          }
+          syncMotionState();
+          return;
+        }
+
+        if (pullPageEnabled && pullDistance.value >= PULL_PAGE_DISTANCE && !isPinchActive.value) {
+          runOnJS(notifyPullPage)();
+          pullDistance.value = 0;
+        }
+
         if (enableMomentumScroll && !isPinchActive.value) {
-          const bounds = getTranslationBounds(
-            scale.value,
-            containerWidth.value,
-            containerHeight.value,
-            contentW.value,
-            contentH.value,
-            contentPad.value,
-            isLandscapeMode.value
-          );
+          const bounds = currentBounds(scale.value);
 
           // If translateY is currently out of bounds (e.g. because
           // the user just finished a pinch zoom that anchored
@@ -599,6 +714,11 @@ export const useZoomableViewportGestures = ({
       })
       .onFinalize(() => {
         "worklet";
+        // A cancelled page drag must not leave the page displaced.
+        if (pageSwipeAxis.value === AXIS_PAGE_SWIPE) {
+          pageSwipeAxis.value = AXIS_UNDECIDED;
+          pageTransition.settlePageSlide();
+        }
         // Ensure we always notify end, even on cancel
         if (isGesturingRef.value) {
           isGesturingRef.value = false;
@@ -617,7 +737,9 @@ export const useZoomableViewportGestures = ({
     notifyGestureEnd,
     notifyMotionChange,
     notifyTransformChange,
+    notifyPullPage,
     panEnabled,
+    pullPageEnabled,
     singleFingerPanBlocked,
   ]);
 
@@ -628,7 +750,7 @@ export const useZoomableViewportGestures = ({
       .maxDuration(350)
       .onTouchesDown((event, stateManager) => {
         "worklet";
-        if (event.pointerType === 1) {
+        if (event.pointerType === 1 || isPageTransitioning.value) {
           stateManager.fail();
         }
       })
@@ -644,7 +766,32 @@ export const useZoomableViewportGestures = ({
       });
   }, [enabled, notifyContentTap, contentTapEnabled, scale, translateX, translateY]);
 
-  return useMemo(() => {
-    return Gesture.Simultaneous(pinchGesture, panGesture, tapGesture);
-  }, [pinchGesture, panGesture, tapGesture]);
+  const doubleTapActive = enabled && doubleTapZoomEnabled && !fingerDrawingEnabled;
+  const doubleTapGesture = useMemo(() => createDoubleTapZoomGesture({
+    enabled: doubleTapActive,
+    zoomFactor: doubleTapZoomFactor,
+    maxScale,
+    scale,
+    translateX,
+    translateY,
+    containerWidth,
+    containerHeight,
+    fitScale,
+    inkInputActive,
+    isPageTransitioning,
+    isTouchBlocked,
+    boundsFor: currentBounds,
+    isHorizontalLocked: shouldLockHorizontalTranslation,
+    notifyZoomTarget,
+  }), [doubleTapActive, doubleTapZoomFactor, maxScale, notifyZoomTarget]);
+
+  const gesture = useMemo(() => {
+    // A single content tap waits for the double-tap window only when double
+    // tap is active, so default behavior keeps its immediate taps.
+    return doubleTapActive
+      ? Gesture.Simultaneous(pinchGesture, panGesture, Gesture.Exclusive(doubleTapGesture, tapGesture))
+      : Gesture.Simultaneous(pinchGesture, panGesture, tapGesture);
+  }, [doubleTapActive, doubleTapGesture, pinchGesture, panGesture, tapGesture]);
+
+  return { gesture, pageTransition, currentBounds, shouldLockHorizontalTranslation, syncMotionState };
 };

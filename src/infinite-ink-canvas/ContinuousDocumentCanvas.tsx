@@ -15,6 +15,10 @@ import { computeDataSignature } from '../utils/dataSignature';
 import { PageBackgrounds, PageBreaks } from './PageStack';
 import { selectionBoundsToTouchRect } from './selectionTouchRects';
 import { styles } from './styles';
+import { useInkInputSuppression } from '../zoomable-ink-viewport/useInkInputSuppression';
+
+const LIGHT_BACKDROP = StyleSheet.flatten(styles.root).backgroundColor as string;
+const DARK_BACKDROP = '#171717';
 
 export type ContinuousDocumentCanvasRef = InfiniteInkCanvasRef & {
   recordExternalEdit: (before: string, after: string) => Promise<boolean>;
@@ -177,12 +181,26 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     captured.current = { revision: version, data };
     return { ...data, pages: data.pages.map(page => ({ ...page })) };
   }, [density, pageHeight]);
+  const horizontal = props.pageDirection === 'horizontal';
+  const showPage = useCallback((index: number) => {
+    if (index === currentPage.current) return;
+    currentPage.current = index; setVisiblePage(index);
+    callbacks.current.onCurrentPageChange?.(index);
+  }, []);
   const scrollToPage = useCallback((index: number, animated = true) => {
     const bounded = Math.max(0, Math.min(pagesRef.current.length - 1, index));
-    currentPage.current = bounded; setVisiblePage(bounded);
-    callbacks.current.onCurrentPageChange?.(bounded);
-    viewport.current?.setTransform({ scale: 1, translateX: 0, translateY: -(bounded * pageHeight + contentPadding), animated });
-  }, [contentPadding, pageHeight]);
+    showPage(bounded);
+    const current = viewport.current?.getTransform();
+    if (callbacks.current.fitPageToWidth) {
+      // Keep the zoom and place the page top at the padded top edge.
+      const scale = current?.scale ?? 1;
+      viewport.current?.setTransform({ scale, translateX: 0, pageIndex: bounded, animated,
+        translateY: (contentPadding - (current?.containerHeight ?? 0) / 2) * (1 - scale) - bounded * pageHeight * scale });
+      return;
+    }
+    viewport.current?.setTransform({ scale: 1, translateX: 0, translateY: -(bounded * pageHeight + contentPadding),
+      pageIndex: bounded, animated });
+  }, [contentPadding, pageHeight, showPage]);
   const addPage = useCallback(async (options?: { force?: boolean; scroll?: boolean }) => {
     if (!ready.current) throw new Error('Document is not ready to add a page');
     const last = pagesRef.current[pagesRef.current.length - 1];
@@ -213,8 +231,10 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
       if (!t) return;
       const bounded = Math.max(0, Math.min(pagesRef.current.length - 1, index));
       viewport.current?.setTransform({ translateY: getRevealTranslateY(contentPadding + bounded * pageHeight + y,
-        getRevealTargetScreenY(t.containerHeight), t.scale, t.containerHeight), animated });
+        getRevealTargetScreenY(t.containerHeight), t.scale, t.containerHeight), pageIndex: bounded, animated });
     },
+    zoomTo: (scale, options) => viewport.current?.zoomTo(scale, options),
+    getFitScale: () => viewport.current?.getFitScale() ?? 1,
     startBenchmarkRecording: async options => {
       if (!canvas.current?.startBenchmarkRecording) throw new Error('Native recorder unavailable');
       return canvas.current.startBenchmarkRecording(options);
@@ -265,13 +285,12 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
         setZoomPreparationTarget(null);
       }
     }
-    const index = getVisiblePageIndex(next, pageHeight, pagesRef.current.length, contentPadding);
-    if (index !== currentPage.current) {
-      currentPage.current = index; setVisiblePage(index);
-      callbacks.current.onCurrentPageChange?.(index);
-    }
+    // Horizontal paging reports its page directly; the viewport center can
+    // sit in a masked neighbor when a page is shorter than the viewport.
+    if (!horizontal) showPage(getVisiblePageIndex(next, pageHeight, pagesRef.current.length, contentPadding));
     callbacks.current.onTransformChange?.(next);
-  }, [contentPadding, pageHeight, props.renderBackend, renderLayout, updateRenderTarget]);
+  }, [contentPadding, horizontal, pageHeight, props.renderBackend, renderLayout, showPage, updateRenderTarget]);
+  const setInkInputActive = useInkInputSuppression(viewport);
   const onZoomPreparationReady = useCallback(({ nativeEvent }: { nativeEvent: { json: string } }) => {
     let candidate: DocumentRenderTarget & { prefetch?: boolean };
     try { candidate = JSON.parse(nativeEvent.json) as DocumentRenderTarget & { prefetch?: boolean }; }
@@ -287,9 +306,13 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     setRenderTarget(previous => previous.renderScale >= candidate.renderScale &&
       resolveDocumentRenderTarget(previous, transformRef.current, layout, true) === previous ? previous : candidate);
   }, [renderLayout]);
-  return <GestureHandlerRootView style={[styles.root, props.style, props.displayAppearance === 'dark' && { backgroundColor: '#171717' }]}>
+  return <GestureHandlerRootView style={[styles.root, props.style, props.displayAppearance === 'dark' && { backgroundColor: DARK_BACKDROP }]}>
     <ZoomableInkViewport ref={viewport} style={styles.viewport} minScale={props.minScale ?? 1} maxScale={props.maxScale ?? 5}
       contentWidth={pageWidth} contentHeight={documentHeight} contentPadding={contentPadding} isLandscape
+      fitContentToWidth={props.fitPageToWidth} onPullPage={props.onPullPage}
+      pageDirection={props.pageDirection} pageHeight={pageHeight} pageCount={pages.length} onPageIndexChange={showPage}
+      pageBackdropColor={props.displayAppearance === 'dark' ? DARK_BACKDROP : LIGHT_BACKDROP}
+      doubleTapZoomEnabled={props.doubleTapZoomEnabled} doubleTapZoomFactor={props.doubleTapZoomFactor}
       fingerDrawingEnabled={props.fingerDrawingEnabled} enableMomentumScroll lockHorizontalPanNearFit
       onContentTap={props.fingerDrawingEnabled ? undefined : props.onContentTap}
       blockedTouchRects={blockedTouchRects} singleFingerPanBlocked={selectionRects.length > 0}
@@ -314,17 +337,20 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
             onZoomPreparationReady={onZoomPreparationReady}
             drawingPolicy={props.fingerDrawingEnabled ? 'anyinput' : 'pencilonly'} onCanvasReady={onReady}
             holdToShapeEnabled={props.holdToShapeEnabled}
+            smoothingLevel={props.smoothingLevel}
             viewportMotionActive={viewportMotionActive}
             onDrawingBegin={event => {
+              setInkInputActive(true);
               if (prewarmTimer.current) clearTimeout(prewarmTimer.current);
               setZoomPreparationTarget(null);
               revision.current++;
               drawingPage.current = Math.max(0, Math.min(pagesRef.current.length - 1, Math.floor(event.nativeEvent.y / pageHeight)));
               const last = pagesRef.current[pagesRef.current.length - 1];
-              appendAfterStroke.current = drawingPage.current === pagesRef.current.length - 1 &&
+              appendAfterStroke.current = !callbacks.current.onPullPage && drawingPage.current === pagesRef.current.length - 1 &&
                 !pageHasPdfBackground(last) && ['pen', 'highlighter', 'crayon', 'calligraphy'].includes(callbacks.current.toolState.toolType);
             }}
             onDrawingChange={event => {
+              setInkInputActive(false);
               if (!ready.current) return;
               const action = event?.nativeEvent.historyAction;
               const patch = event?.nativeEvent.externalEdit?.payload;
@@ -348,6 +374,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
               schedulePrewarm();
             }}
             onSelectionChange={({ nativeEvent: { count, bounds } }) => {
+              setInkInputActive(false);
               const touchRect = selectionBoundsToTouchRect({ bounds: bounds ?? null, pageIndex: 0, pageWidth, pageHeight,
                 contentPadding, containerWidth: transformRef.current?.containerWidth ?? pageWidth });
               setSelectionRects(count && touchRect ? [touchRect] : []);

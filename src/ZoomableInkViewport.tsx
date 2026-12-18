@@ -2,6 +2,7 @@ import React, { forwardRef, useImperativeHandle, useCallback, useMemo } from 're
 import { StyleSheet, View, LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  runOnUI,
   useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated';
@@ -11,16 +12,31 @@ import type {
   ZoomableInkViewportRef,
 } from './zoomable-ink-viewport/types';
 import {
+  clamp,
+  getTranslationBounds,
   shouldLockHorizontalTranslation as shouldLockHorizontalTranslationForLayout,
 } from './zoomable-ink-viewport/geometry';
+import {
+  getPageBandTranslationBounds,
+  pageIndexAtViewportCenter,
+} from './zoomable-ink-viewport/pagedNavigation';
+import {
+  DEFAULT_DOUBLE_TAP_ZOOM_FACTOR,
+  resolveCenteredZoom,
+  resolveFitScale,
+} from './zoomable-ink-viewport/zoomTargets';
+import { PageBandMasks } from './zoomable-ink-viewport/PageBandMasks';
 import { useViewportTransition } from './zoomable-ink-viewport/useViewportTransition';
 import { useZoomableViewportGestures } from './zoomable-ink-viewport/useZoomableViewportGestures';
 
 export type {
+  InkPageDirection,
   TouchExclusionRect,
   ZoomableInkViewportProps,
   ZoomableInkViewportRef,
 } from './zoomable-ink-viewport/types';
+
+const DEFAULT_PAGE_BACKDROP_COLOR = '#F4F6F8';
 
 /**
  * ZoomableInkViewport - Wraps content with pinch-to-zoom and pan gestures
@@ -60,7 +76,17 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       onTransformChange,
       transformNotificationMinIntervalMs = 16,
       onContentTap,
+      fitContentToWidth = false,
+      onPullPage,
+      pageDirection = 'vertical',
+      pageHeight = 0,
+      pageCount = 0,
+      onPageIndexChange,
+      pageBackdropColor = DEFAULT_PAGE_BACKDROP_COLOR,
+      doubleTapZoomEnabled = false,
+      doubleTapZoomFactor = DEFAULT_DOUBLE_TAP_ZOOM_FACTOR,
     } = props;
+    const paged = pageDirection === 'horizontal' && pageHeight > 0 && pageCount > 0;
 
     // Layout dimensions
     const containerWidth = useSharedValue(0);
@@ -99,6 +125,22 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
     const translateX = useSharedValue(0);
     const translateY = useSharedValue(0);
 
+    // Horizontal paging state. pageSlideX is a visual offset only; it never
+    // reaches transform notifications, so native ink is not re-rendered while
+    // a page is dragged or slides.
+    const pagedMode = useSharedValue(paged);
+    const pageIndex = useSharedValue(0);
+    const pageHeightValue = useSharedValue(pageHeight);
+    const pageCountValue = useSharedValue(pageCount);
+    const pageSlideX = useSharedValue(0);
+    const isPageTransitioning = useSharedValue(false);
+    const pageTransitionToken = useSharedValue(0);
+    const pageSwipeAxis = useSharedValue(0);
+    const pageSwipeOriginX = useSharedValue(0);
+    const pullDistance = useSharedValue(0);
+    const fitScale = useSharedValue(resolveFitScale(fitContentToWidth, 0, contentWidth, isLandscape, minScale, maxScale));
+    const inkInputActive = useSharedValue(false);
+
     // Saved state for gesture continuity
     const savedScale = useSharedValue(startingScale);
     const savedTranslateX = useSharedValue(0);
@@ -136,12 +178,21 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
     const isMotionActive = useSharedValue(false);
     const lastTransformNotificationTs = useSharedValue(0);
 
+    const isHorizontalLocked = useCallback((currentScale: number) => shouldLockHorizontalTranslationForLayout(
+      currentScale, contentWidth, containerWidth.value, lockHorizontalPanNearFit, isLandscape),
+    [containerWidth, contentWidth, isLandscape, lockHorizontalPanNearFit]);
+
+    const bandBounds = useCallback((currentScale: number, page: number, width: number, height: number) =>
+      getPageBandTranslationBounds(currentScale, width, height, contentWidth, contentPadding, page, pageHeight),
+    [contentPadding, contentWidth, pageHeight]);
+
     const handleLayout = useCallback((event: LayoutChangeEvent) => {
       const { width, height } = event.nativeEvent.layout;
       const prevWidth = containerWidth.value;
       const prevHeight = containerHeight.value;
       containerWidth.value = width;
       containerHeight.value = height;
+      fitScale.value = resolveFitScale(fitContentToWidth, width, contentWidth, isLandscape, minScale, maxScale);
 
       // On orientation change, reset pan/zoom to defaults. A software keyboard
       // can shrink the viewport height by several hundred pixels too, but it
@@ -153,18 +204,51 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
         prevHeight > 0 &&
         Math.abs(width - prevWidth) > 200 &&
         Math.abs(height - prevHeight) > 200;
-      if (isOrientationChange) {
+      const layoutFit = fitContentToWidth && width > contentWidth && contentWidth > 0 && isLandscape
+        ? Math.min(maxScale, width / contentWidth) : startingScale;
+      if (fitContentToWidth && ((!prevWidth && layoutFit !== startingScale) || isOrientationChange)) {
+        // Fit the content width and keep the same content at the top edge.
+        const oldTop = (contentPadding - prevHeight / 2) * (1 - scale.value);
+        const nextTop = (contentPadding - height / 2) * (1 - layoutFit);
+        translateX.value = 0;
+        translateY.value = nextTop + (prevHeight ? (translateY.value - oldTop) * layoutFit / scale.value : 0);
+        scale.value = layoutFit;
+      } else if (isOrientationChange) {
         // Reset to initial state - CSS handles positioning (flex-start in landscape, center in portrait)
         translateX.value = 0;
         translateY.value = 0;
-        savedTranslateX.value = 0;
-        savedTranslateY.value = 0;
         scale.value = 1;
-        savedScale.value = 1;
+      } else {
+        return;
       }
-    }, [containerWidth, containerHeight, translateX, translateY, savedTranslateX, savedTranslateY, scale, savedScale]);
+      if (pagedMode.value) {
+        const bounds = bandBounds(scale.value, pageIndex.value, width, height);
+        translateY.value = isOrientationChange && !fitContentToWidth
+          ? bounds.maxY : clamp(translateY.value, bounds.minY, bounds.maxY);
+      }
+      savedTranslateX.value = translateX.value;
+      savedTranslateY.value = translateY.value;
+      savedScale.value = scale.value;
+    }, [bandBounds, contentPadding, contentWidth, fitContentToWidth, fitScale, isLandscape, maxScale, minScale,
+      pagedMode, pageIndex, startingScale, containerWidth, containerHeight, translateX, translateY,
+      savedTranslateX, savedTranslateY, scale, savedScale]);
 
-    const composedGesture = useZoomableViewportGestures({
+    React.useEffect(() => {
+      fitScale.value = resolveFitScale(fitContentToWidth, containerWidth.value, contentWidth, isLandscape, minScale, maxScale);
+    }, [containerWidth, contentWidth, fitContentToWidth, fitScale, isLandscape, maxScale, minScale]);
+
+    const applyTransition = useViewportTransition({
+      scale, translateX, translateY, savedScale, savedTranslateX, savedTranslateY,
+      containerWidth, containerHeight, isGesturingRef, isDecayingX, isDecayingY,
+      isClampingX, isClampingY, isMotionActive,
+    }, onMotionStateChange, onTransformChange);
+
+    const applyZoomTarget = useCallback((nextScale: number, nextTranslateX: number, nextTranslateY: number) => {
+      applyTransition({ scale: nextScale, translateX: nextTranslateX, translateY: nextTranslateY }, true);
+      onZoomChange?.(nextScale);
+    }, [applyTransition, onZoomChange]);
+
+    const viewportGestures = useZoomableViewportGestures({
       enabled,
       minScale,
       maxScale,
@@ -179,6 +263,11 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       onTransformChange,
       transformNotificationMinIntervalMs,
       onContentTap,
+      onPageIndexChange,
+      onPullPage,
+      applyZoomTarget,
+      doubleTapZoomEnabled,
+      doubleTapZoomFactor,
       containerWidth,
       containerHeight,
       contentW,
@@ -206,20 +295,56 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       isClampingY,
       isMotionActive,
       lastTransformNotificationTs,
+      pagedMode,
+      pageIndex,
+      pageHeightValue,
+      pageCountValue,
+      pageSlideX,
+      isPageTransitioning,
+      pageTransitionToken,
+      pageSwipeAxis,
+      pageSwipeOriginX,
+      pullDistance,
+      fitScale,
+      inkInputActive,
     });
+    const { gesture: composedGesture, pageTransition } = viewportGestures;
 
-    const applyTransition = useViewportTransition({
-      scale, translateX, translateY, savedScale, savedTranslateX, savedTranslateY,
-      containerWidth, containerHeight, isGesturingRef, isDecayingX, isDecayingY,
-      isClampingX, isClampingY, isMotionActive,
-    }, onMotionStateChange, onTransformChange);
+    // Entering horizontal paging shows the page at the viewport center; page
+    // count changes keep the shown page in range.
+    React.useEffect(() => {
+      const wasPaged = pagedMode.value;
+      pagedMode.value = paged;
+      pageHeightValue.value = pageHeight;
+      pageCountValue.value = pageCount;
+      if (!paged) {
+        pageSlideX.value = 0;
+        return;
+      }
+      const lastPage = Math.max(0, pageCount - 1);
+      const target = wasPaged
+        ? Math.min(pageIndex.value, lastPage)
+        : pageIndexAtViewportCenter(scale.value, translateX.value, translateY.value, containerWidth.value,
+          containerHeight.value, contentPadding, pageHeight, pageCount);
+      if (wasPaged && target === pageIndex.value) return;
+      const currentTranslateY = translateY.value;
+      runOnUI(pageTransition.turnToPage)(target, -1, false, wasPaged ? null : currentTranslateY);
+      // pageTransition is recreated each render; the shared values it drives are stable.
+    }, [paged, pageHeight, pageCount, contentPadding]);
 
+    // Reset returns to 1x at the document top, or at the shown page's top in
+    // horizontal paging, where the document top belongs to another page.
+    const resetTarget = useCallback(() => ({
+      scale: 1,
+      translateX: 0,
+      translateY: paged ? bandBounds(1, pageIndex.value, containerWidth.value, containerHeight.value).maxY : 0,
+    }), [bandBounds, containerHeight, containerWidth, pageIndex, paged]);
     const resetZoom = useCallback(() => {
-      applyTransition({ scale: 1, translateX: 0, translateY: 0 }, false);
-    }, [applyTransition]);
+      applyTransition(resetTarget(), false);
+    }, [applyTransition, resetTarget]);
     const resetZoomAnimated = useCallback(() => {
-      applyTransition({ scale: 1, translateX: 0, translateY: 0 }, true);
-    }, [applyTransition]);
+      applyTransition(resetTarget(), true);
+    }, [applyTransition, resetTarget]);
 
     const contentFrameStyle = useMemo(() => ({
       height: Math.max(0, contentHeight + contentPadding * 2),
@@ -241,26 +366,63 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
         containerWidth: containerWidth.value,
         containerHeight: containerHeight.value,
       }),
-      setTransform: ({ scale: nextScale, translateX: nextTranslateX, translateY: nextTranslateY, animated = false }) => {
+      setTransform: ({ scale: nextScale, translateX: nextTranslateX, translateY: nextTranslateY, animated = false,
+        pageIndex: requestedPage }) => {
         const resolvedScale = nextScale ?? scale.value;
-        const shouldLockResolvedX = shouldLockHorizontalTranslationForLayout(
-          resolvedScale,
-          contentWidth,
-          containerWidth.value,
-          lockHorizontalPanNearFit,
-          isLandscape,
-        );
-        const resolvedTranslateX =
+        const shouldLockResolvedX = isHorizontalLocked(resolvedScale);
+        let resolvedTranslateX =
           shouldLockResolvedX
             ? 0
             : nextTranslateX ?? translateX.value;
-        const resolvedTranslateY = nextTranslateY ?? translateY.value;
+        let resolvedTranslateY = nextTranslateY ?? translateY.value;
+
+        if (paged) {
+          const width = containerWidth.value;
+          const height = containerHeight.value;
+          const target = clamp(Math.round(requestedPage ?? pageIndexAtViewportCenter(resolvedScale,
+            resolvedTranslateX, resolvedTranslateY, width, height, contentPadding, pageHeight, pageCount)), 0, pageCount - 1);
+          const bounds = bandBounds(resolvedScale, target, width, height);
+          resolvedTranslateY = clamp(resolvedTranslateY, bounds.minY, bounds.maxY);
+          if (!shouldLockResolvedX) resolvedTranslateX = clamp(resolvedTranslateX, bounds.minX, bounds.maxX);
+          if (target !== pageIndex.value) {
+            // Scale first so the page turn lands on the requested position.
+            applyTransition({ scale: resolvedScale, translateX: resolvedTranslateX, translateY: translateY.value }, false);
+            runOnUI(pageTransition.turnToPage)(target, target > pageIndex.value ? 1 : -1, animated, resolvedTranslateY);
+            return;
+          }
+        }
 
         applyTransition({
           scale: resolvedScale, translateX: resolvedTranslateX, translateY: resolvedTranslateY,
         }, animated);
       },
-    }), [resetZoom, resetZoomAnimated, isZoomed, scale, translateX, translateY, containerWidth, containerHeight, savedScale, savedTranslateX, savedTranslateY, lockHorizontalPanNearFit, isLandscape, contentWidth, applyTransition]);
+      getFitScale: () => fitScale.value,
+      zoomTo: (requested, options) => {
+        const animated = options?.animated ?? true;
+        const target = requested === 'fit'
+          ? fitScale.value
+          : clamp(Number.isFinite(requested) ? requested : scale.value, minScale, maxScale);
+        const width = containerWidth.value;
+        const height = containerHeight.value;
+        const zoom = resolveCenteredZoom(scale.value, translateX.value, translateY.value, target, width, height);
+        const bounds = paged
+          ? bandBounds(target, pageIndex.value, width, height)
+          : getTranslationBounds(target, width, height, contentWidth, contentHeight, contentPadding, isLandscape);
+        applyTransition({
+          scale: target,
+          translateX: isHorizontalLocked(target) ? 0 : clamp(zoom.translateX, bounds.minX, bounds.maxX),
+          translateY: clamp(zoom.translateY, bounds.minY, bounds.maxY),
+        }, animated);
+        onZoomChange?.(target);
+      },
+      getPageIndex: () => pageIndex.value,
+      setInkInputActive: (active: boolean) => {
+        inkInputActive.value = active;
+      },
+    }), [resetZoom, resetZoomAnimated, isZoomed, scale, translateX, translateY, containerWidth, containerHeight,
+      isHorizontalLocked, paged, contentPadding, pageHeight, pageCount, bandBounds, pageIndex, applyTransition,
+      pageTransition, fitScale, minScale, maxScale, contentWidth, contentHeight, isLandscape, applyZoomTarget,
+      inkInputActive, onZoomChange]);
 
     const animatedStyle = useAnimatedStyle(() => {
       return {
@@ -270,7 +432,7 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
           0,
         ],
         transform: [
-          { translateX: translateX.value },
+          { translateX: translateX.value + pageSlideX.value },
           { translateY: translateY.value },
           { scale: scale.value },
         ],
@@ -301,6 +463,11 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
             >
               {children}
             </Animated.View>
+            {paged ? (
+              <PageBandMasks color={pageBackdropColor} scale={scale} translateY={translateY}
+                containerHeight={containerHeight} contentPadding={contentPad} pageIndex={pageIndex}
+                pageHeight={pageHeightValue} />
+            ) : null}
           </View>
         </GestureDetector>
       </View>
