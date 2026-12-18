@@ -61,6 +61,8 @@ export const PooledCanvasSlot = memo(forwardRef<PooledCanvasSlotHandle, PooledCa
     renderBackend,
     pdfBackgroundBaseUri,
     drawingPolicy,
+    holdToShapeEnabled,
+    smoothingLevel,
     getToolState,
     onCanvasReady,
     onSlotLoaded,
@@ -628,6 +630,8 @@ export const PooledCanvasSlot = memo(forwardRef<PooledCanvasSlotHandle, PooledCa
           ref={setNativeCanvasRef}
           style={styles.nativeCanvas}
           drawingPolicy={drawingPolicy}
+          holdToShapeEnabled={holdToShapeEnabled}
+          smoothingLevel={smoothingLevel}
           renderBackend={renderBackend}
           renderScale={renderViewport.intersectsViewport ? renderScale : 1}
           renderViewportLeftRatio={renderViewport.leftRatio}
@@ -655,6 +659,8 @@ export const PooledCanvasSlot = memo(forwardRef<PooledCanvasSlotHandle, PooledCa
   prev.renderBackend === next.renderBackend &&
   prev.pdfBackgroundBaseUri === next.pdfBackgroundBaseUri &&
   prev.drawingPolicy === next.drawingPolicy &&
+  prev.holdToShapeEnabled === next.holdToShapeEnabled &&
+  prev.smoothingLevel === next.smoothingLevel &&
   prev.getToolState === next.getToolState &&
   prev.onCanvasReady === next.onCanvasReady &&
   prev.onSlotLoaded === next.onSlotLoaded &&

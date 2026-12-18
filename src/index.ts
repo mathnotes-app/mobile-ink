@@ -49,6 +49,7 @@ export type {
   ZoomableInkViewportProps,
   ZoomableInkViewportRef,
 } from "./ZoomableInkViewport";
+export type { InkPageDirection } from "./zoomable-ink-viewport/pagedNavigation";
 
 export { NativeInkPageBackground } from "./NativeInkPageBackground";
 export type { NativeInkPageBackgroundProps } from "./NativeInkPageBackground";
@@ -78,6 +79,7 @@ export type {
 export type {
   InsertedElement,
   InkTextBox,
+  InkSmoothingLevel,
   InkToolType,
   NativeInkDrawingBeginEvent,
   NativeInkPencilDoubleTapEvent,

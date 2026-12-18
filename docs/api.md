@@ -26,12 +26,17 @@ High-level continuous notebook component.
 - `initialPageCount`: number of blank pages to create when no initial data is provided. The default is `1`.
 - `pageWidth` / `pageHeight`: logical page size.
 - `minScale` / `maxScale`: viewport zoom bounds.
+- `smoothingLevel`: live ink stabilization, `"off"`, `"low"`, `"medium"` or `"high"`. The default `"low"` is the historical filter. `"off"` keeps raw positions. `"medium"` and `"high"` stabilize slow, shaky movement more than fast movement and draw a transient segment from the smoothed stroke to the pen tip; when the pen lifts that segment becomes the stroke's end, so the saved stroke matches the last frame drawn. A change applies from the next stroke. Pressure and tilt filtering are the same at every level; erasing and lasso input are never smoothed.
+- `pageDirection`: `"vertical"` (default) scrolls continuously. `"horizontal"` shows one page at a time and turns pages with a left/right swipe (one finger in Pencil mode, two fingers in finger-drawing mode). A swipe turns while the page fits the viewport width; zoom in to pan within a page. Pages above and below the shown page are masked and cannot be drawn on. Document coordinates, saved data, overlays, selection and export are identical in both modes.
+- `doubleTapZoomEnabled`: when `true`, a finger double tap returns to fit when zoomed and otherwise zooms in by `doubleTapZoomFactor` (default `2`) centered on the tap. It never fires for Apple Pencil, during ink input, on blocked overlay regions, or in finger-drawing mode. Content taps then wait for the double-tap window (about 260 ms).
+- `fitPageToWidth`: when `true`, a landscape viewport wider than the page fits the page width on first layout and rotation, and `scrollToPage` keeps the current zoom. Defaults to `false`.
+- `onPullPage()`: called when the user drags deliberately past the end of the last page, or swipes past the last page in horizontal mode, to ask for another page. `ContinuousDocumentCanvas` stops appending a page automatically after drawing on the last page when this is provided.
 - `showPageLabels`: whether the generic example-style page number labels render.
 - `overlay`: optional app-owned React content rendered inside the UI-thread
   transformed viewport. Use this for images, text boxes, or other overlays
   that must stay synchronized with ink during panning and zooming.
 - `onDrawingChange(pageId)`: called when a page becomes dirty.
-- `onCurrentPageChange(pageIndex)`: called when the settled/current page changes.
+- `onCurrentPageChange(pageIndex)`: called when the settled/current page changes. In horizontal paging it reports the shown page after every page turn.
 - `onPagesChange(pages)`: called when page growth or trimming changes the page array.
 - `onSelectionChange(pageId, count, bounds)`: native selection event by page.
 - `onMotionStateChange(isMoving)`: viewport gesture/momentum state.
@@ -51,8 +56,15 @@ type InfiniteInkCanvasRef = {
   resetViewport(animated?: boolean): void;
   getCurrentPageIndex(): number;
   scrollToPage(pageIndex: number, animated?: boolean): void;
+  revealPagePosition(pageIndex: number, pageY: number, animated?: boolean): void;
+  zoomTo(scale: number | 'fit', options?: { animated?: boolean }): void;
+  getFitScale(): number;
 };
 ```
+
+`scrollToPage` turns to the page with the swipe animation in horizontal paging. `zoomTo` clamps to `minScale`/`maxScale`, keeps the content at the viewport center in place, and is animated by default; use it for preset zoom levels.
+
+`ContinuousDocumentCanvas` accepts the same props and ref methods.
 
 `addPage()` moves to the existing trailing blank page. It does not create arbitrary blank pages, because the continuous notebook invariant is exactly one blank page after the last content page.
 
@@ -76,6 +88,8 @@ Important ref methods:
 Reusable viewport with the MathNotes gesture behavior: focal-point pinch zoom, momentum pan, bounds clamping, horizontal snugness, and Pencil/finger routing.
 
 Use it when your app wants the production viewport without `InfiniteInkCanvas`'s page model.
+
+Opt-in props: `pageDirection`, `pageHeight`, `pageCount`, `onPageIndexChange` and `pageBackdropColor` for horizontal paging of vertically stacked pages; `doubleTapZoomEnabled` and `doubleTapZoomFactor`; `fitContentToWidth`; and `onPullPage`. Ref methods `zoomTo`, `getFitScale`, `getPageIndex` and `setInkInputActive` complement `setTransform`, which accepts an optional `pageIndex` in horizontal paging.
 
 ## `ContinuousEnginePool`
 

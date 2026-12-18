@@ -1,7 +1,11 @@
 import type { ZoomableInkViewportProps } from './types';
 
 export type ViewportCallbacks = Pick<ZoomableInkViewportProps,
-  'onZoomChange' | 'onGestureStateChange' | 'onMotionStateChange' | 'onTransformChange' | 'onContentTap'>;
+  'onZoomChange' | 'onGestureStateChange' | 'onMotionStateChange' | 'onTransformChange' | 'onContentTap' |
+  'onPageIndexChange' | 'onPullPage'> & {
+  /** Internal: animates the viewport to a double-tap zoom target. */
+  applyZoomTarget?: (scale: number, translateX: number, translateY: number) => void;
+};
 
 /** Keep native-held functions outside the render closure that owns notebook data. */
 export function createViewportCallbacks() {
@@ -19,5 +23,9 @@ export function createViewportCallbacks() {
     notifyContentTap: (locationX: number, locationY: number) => current?.onContentTap?.({
       nativeEvent: { locationX, locationY, isZoomableContentTap: true },
     }),
+    notifyPageIndexChange: (pageIndex: number) => current?.onPageIndexChange?.(pageIndex),
+    notifyPullPage: () => current?.onPullPage?.(),
+    notifyZoomTarget: (scale: number, translateX: number, translateY: number) =>
+      current?.applyZoomTarget?.(scale, translateX, translateY),
   };
 }

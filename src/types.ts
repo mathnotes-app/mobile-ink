@@ -14,6 +14,14 @@ export type InkToolType =
 
 export type ToolType = InkToolType;
 
+/**
+ * Live ink stabilization. "low" is the historical filter and the default.
+ * "off" keeps raw positions; "medium" and "high" smooth harder while keeping
+ * the stroke joined to the pen tip, and the saved stroke matches the last
+ * frame drawn. Applies from the next stroke.
+ */
+export type InkSmoothingLevel = 'off' | 'low' | 'medium' | 'high';
+
 export type NativeSelectionBounds = {
   x: number;
   y: number;

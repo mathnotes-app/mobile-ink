@@ -477,6 +477,20 @@ Java_com_mathnotes_mobileink_MobileInkCanvasView_setHoldToShapeEnabledNative(JNI
     if (ctx && ctx->engine) ctx->engine->setHoldToShapeEnabled(enabled == JNI_TRUE);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_mathnotes_mobileink_MobileInkCanvasView_setSmoothingLevelNative(JNIEnv* env, jobject obj, jlong contextPtr, jstring level) {
+    auto* ctx = reinterpret_cast<DrawingContext*>(contextPtr);
+    if (!ctx || !ctx->engine || !level) return JNI_FALSE;
+    const char* levelBytes = env->GetStringUTFChars(level, nullptr);
+    if (!levelBytes) return JNI_FALSE;
+    nativedrawing::InkSmoothingLevel parsed;
+    const bool valid = nativedrawing::parseInkSmoothingLevel(levelBytes, parsed);
+    env->ReleaseStringUTFChars(level, levelBytes);
+    if (!valid) return JNI_FALSE;
+    ctx->engine->setSmoothingLevel(parsed);
+    return JNI_TRUE;
+}
+
 // Canvas operations
 JNIEXPORT jboolean JNICALL
 Java_com_mathnotes_mobileink_MobileInkCanvasView_clearDocumentPageNative(JNIEnv* env, jobject obj, jlong contextPtr, jint pageIndex, jfloat pageHeight) {

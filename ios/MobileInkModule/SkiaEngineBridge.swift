@@ -36,6 +36,8 @@ func cancelLasso(_ engine: OpaquePointer)
 func updateHoldShapePreview(_ engine: OpaquePointer, _ timestamp: Int64) -> Bool
 @_silgen_name("setHoldToShapeEnabled")
 func setHoldToShapeEnabled(_ engine: OpaquePointer, _ enabled: Bool)
+@_silgen_name("setInkSmoothingLevel")
+func setInkSmoothingLevel(_ engine: OpaquePointer, _ level: UnsafePointer<CChar>) -> Bool
 @_silgen_name("setViewportMotionActive")
 func setViewportMotionActive(_ engine: OpaquePointer, _ active: Bool)
 @_silgen_name("warmCrayonTextures")

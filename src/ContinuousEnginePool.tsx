@@ -46,6 +46,8 @@ export const ContinuousEnginePool = memo(forwardRef<
   renderBackend = DEFAULT_NATIVE_INK_RENDER_BACKEND,
   pdfBackgroundBaseUri,
   fingerDrawingEnabled,
+  holdToShapeEnabled,
+  smoothingLevel,
   getToolState,
   onCanvasReady,
   onAssignmentReady,
@@ -298,6 +300,8 @@ export const ContinuousEnginePool = memo(forwardRef<
           renderBackend={renderBackend}
           pdfBackgroundBaseUri={pdfBackgroundBaseUri}
           drawingPolicy={fingerDrawingEnabled ? "anyinput" : "pencilonly"}
+          holdToShapeEnabled={holdToShapeEnabled}
+          smoothingLevel={smoothingLevel}
           getToolState={getToolState}
           onCanvasReady={poolIndex === 0 ? onCanvasReady : undefined}
           onSlotLoaded={handleSlotLoaded}
@@ -324,6 +328,8 @@ export const ContinuousEnginePool = memo(forwardRef<
   prev.renderBackend === next.renderBackend &&
   prev.pdfBackgroundBaseUri === next.pdfBackgroundBaseUri &&
   prev.fingerDrawingEnabled === next.fingerDrawingEnabled &&
+  prev.holdToShapeEnabled === next.holdToShapeEnabled &&
+  prev.smoothingLevel === next.smoothingLevel &&
   prev.getToolState === next.getToolState &&
   prev.onCanvasReady === next.onCanvasReady &&
   prev.onAssignmentReady === next.onAssignmentReady &&
