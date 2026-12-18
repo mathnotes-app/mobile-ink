@@ -2,7 +2,6 @@ import React from "react";
 import { INK_PAPER_COLORS, type InkDisplayAppearance } from './displayAppearance';
 import { resolveInkDisplayAppearance, supportsInkDisplayAppearance } from './native-ink-canvas/nativeModules';
 import {
-  Platform,
   StyleProp,
   UIManager,
   View,
@@ -20,7 +19,6 @@ export type NativeInkPageBackgroundProps = {
 const ComponentName = "MobileInkBackgroundView";
 
 const MobileInkBackgroundViewNative =
-  Platform.OS === "ios" &&
   UIManager.getViewManagerConfig(ComponentName) != null
     ? requireNativeComponent<NativeInkPageBackgroundProps>(ComponentName)
     : null;
