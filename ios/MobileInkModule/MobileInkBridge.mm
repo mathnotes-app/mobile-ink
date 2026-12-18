@@ -385,6 +385,13 @@ void setHoldToShapeEnabled(void* engine, bool enabled) {
     if (engine) static_cast<SkiaDrawingEngine*>(engine)->setHoldToShapeEnabled(enabled);
 }
 
+bool setInkSmoothingLevel(void* engine, const char* level) {
+    nativedrawing::InkSmoothingLevel parsed;
+    if (!engine || !level || !nativedrawing::parseInkSmoothingLevel(level, parsed)) return false;
+    static_cast<SkiaDrawingEngine*>(engine)->setSmoothingLevel(parsed);
+    return true;
+}
+
 void warmCrayonTextures() {
     nativedrawing::PathRenderer::warmCrayonTextures();
 }

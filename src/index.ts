@@ -78,6 +78,7 @@ export type {
 export type {
   InsertedElement,
   InkTextBox,
+  InkSmoothingLevel,
   InkToolType,
   NativeInkDrawingBeginEvent,
   NativeInkPencilDoubleTapEvent,

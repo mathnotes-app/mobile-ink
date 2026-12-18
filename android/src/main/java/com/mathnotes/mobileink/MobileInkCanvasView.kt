@@ -56,6 +56,19 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
             }
             requestInkRender()
         }
+    /** "off", "low" (default, historical filter), "medium" or "high". Applies from the next stroke. */
+    var smoothingLevel: String = "low"
+        set(value) {
+            field = value
+            queueEvent {
+                if (drawingEngine != 0L) applySmoothingLevel(value)
+            }
+        }
+    private fun applySmoothingLevel(level: String) {
+        if (!setSmoothingLevelNative(drawingEngine, level)) {
+            android.util.Log.w("MobileInkCanvasView", "Ignoring unknown smoothingLevel '$level'")
+        }
+    }
     private var currentEraserMode: String = "pixel"
     private var currentStrokeWidth: Float = 3f
     private var currentStrokeColor: Int = android.graphics.Color.BLACK
@@ -444,7 +457,10 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         }
 
         drawingEngine = createDrawingEngine(width, height, continuousDocument)
-        if (drawingEngine != 0L) setHoldToShapeEnabledNative(drawingEngine, holdToShapeEnabled)
+        if (drawingEngine != 0L) {
+            setHoldToShapeEnabledNative(drawingEngine, holdToShapeEnabled)
+            applySmoothingLevel(smoothingLevel)
+        }
         engineWidth = width
         engineHeight = height
 
@@ -1478,6 +1494,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private external fun touchEnded(engine: Long, timestamp: Long)
     private external fun updateHoldShapePreview(engine: Long, timestamp: Long): Boolean
     private external fun setHoldToShapeEnabledNative(engine: Long, enabled: Boolean)
+    private external fun setSmoothingLevelNative(engine: Long, level: String): Boolean
 
     // Canvas operations
     private external fun clearDocumentPageNative(engine: Long, pageIndex: Int, pageHeight: Float): Boolean

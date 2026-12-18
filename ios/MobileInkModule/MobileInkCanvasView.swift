@@ -411,6 +411,15 @@ class MobileInkCanvasView: MTKView {
             if let engine = drawingEngine { setHoldToShapeEnabled(engine, holdToShapeEnabled); requestDisplay() }
         }
     }
+    /// "off", "low" (default, historical filter), "medium" or "high". Applies from the next stroke.
+    var smoothingLevel = "low" {
+        didSet { if let engine = drawingEngine { applySmoothingLevel(to: engine) } }
+    }
+    private func applySmoothingLevel(to engine: OpaquePointer) {
+        if !setInkSmoothingLevel(engine, smoothingLevel) {
+            NSLog("[MobileInk] Ignoring unknown smoothingLevel '%@'", smoothingLevel)
+        }
+    }
     private var pendingViewportQualityRefresh: DispatchWorkItem?
     var viewportMotionActive = false {
         didSet {
@@ -2043,6 +2052,7 @@ class MobileInkCanvasView: MTKView {
         else if let json = documentImageLayersJSON { scheduleImageLayersPreparation(json) }
 
         setHoldToShapeEnabled(engine, holdToShapeEnabled)
+        applySmoothingLevel(to: engine)
         setViewportMotionActive(engine, viewportMotionActive)
         applyPendingBackgroundType(to: engine)
         applyRenderViewportToEngine()
