@@ -2,6 +2,11 @@
 
 All notable changes to `@mathnotes/mobile-ink` will be documented here.
 
+## [0.3.16] - 2026-12-18
+
+- Android: give each stroke to a single pointer, so a resting palm or extra fingers never feed or end it, and a stylus (S Pen, USI) that lands while a finger owns a stroke replaces that stroke.
+- Android: discard, instead of committing, strokes that Android 13+ cancels as accidental palm touches (`FLAG_CANCELED`), via a new shared `SkiaDrawingEngine::cancelStroke()`.
+
 ## [0.3.14] - 2026-11-19
 
 - Render iOS PDF backgrounds in bounded, zoom-aware tiles so detailed vector documents remain legible at higher magnifications.

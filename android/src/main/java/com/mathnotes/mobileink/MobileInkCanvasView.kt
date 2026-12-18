@@ -71,6 +71,10 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private var lastDragX: Float = 0f
     private var lastDragY: Float = 0f
 
+    // Pointer that owns the current stroke; see onTouchEvent.
+    private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
+    private var activePointerIsStylus: Boolean = false
+
     // Eraser cursor state (for pixel eraser)
     private var eraserCursorX: Float = 0f
     private var eraserCursorY: Float = 0f
@@ -827,13 +831,99 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
             return false
         }
 
-        val x = event.x
-        val y = event.y
-        val toolType = event.getToolType(0)
-        val isStylusInput = toolType == MotionEvent.TOOL_TYPE_STYLUS ||
-            toolType == MotionEvent.TOOL_TYPE_ERASER
+        // One pointer owns a stroke. Other fingers or a resting palm never
+        // feed it, and a stylus that lands while a finger owns a stroke takes
+        // over (that finger was the palm), so S Pen / USI input wins.
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                activePointerId = event.getPointerId(0)
+                activePointerIsStylus = isStylusPointer(event, 0)
+                val handled = handleStrokePointer(event, 0, MotionEvent.ACTION_DOWN)
+                if (!handled) clearActivePointer()
+                return handled
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val index = event.actionIndex
+                if (!isStylusPointer(event, index) || activePointerIsStylus) return true
+                if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
+                    if (activeStrokeTool == null) return true
+                    abandonActiveStroke()
+                }
+                activePointerId = event.getPointerId(index)
+                activePointerIsStylus = true
+                if (!handleStrokePointer(event, index, MotionEvent.ACTION_DOWN)) clearActivePointer()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val index = event.findPointerIndex(activePointerId)
+                if (index < 0) return true
+                return handleStrokePointer(event, index, MotionEvent.ACTION_MOVE)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val index = event.actionIndex
+                if (event.getPointerId(index) != activePointerId) return true
+                val handled = if (isPlatformCancelled(event)) {
+                    handleStrokePointer(event, index, MotionEvent.ACTION_CANCEL, discard = true)
+                } else {
+                    handleStrokePointer(event, index, MotionEvent.ACTION_UP)
+                }
+                clearActivePointer()
+                return handled
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                val index = event.findPointerIndex(activePointerId)
+                if (index < 0) {
+                    clearActivePointer()
+                    return true
+                }
+                val handled = handleStrokePointer(event, index, MotionEvent.ACTION_CANCEL, discard = isPlatformCancelled(event))
+                clearActivePointer()
+                return handled
+            }
+        }
+        return true
+    }
 
-        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+    private fun isStylusPointer(event: MotionEvent, index: Int): Boolean {
+        val toolType = event.getToolType(index)
+        return toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
+    }
+
+    /** Android 13+ marks a pointer it decided was accidental (e.g. a palm) with FLAG_CANCELED. */
+    private fun isPlatformCancelled(event: MotionEvent): Boolean =
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            (event.flags and MotionEvent.FLAG_CANCELED) != 0
+
+    private fun clearActivePointer() {
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        activePointerIsStylus = false
+    }
+
+    /** Drops the finger stroke a stylus replaced; nothing reaches history. */
+    private fun abandonActiveStroke() {
+        cancelHoldToShapePreview()
+        showEraserCursor = false
+        activeStrokeTool = null
+        queueEvent {
+            if (drawingEngine != 0L) {
+                setEraserCursor(drawingEngine, 0f, 0f, 0f, false)
+                cancelStroke(drawingEngine)
+            }
+        }
+        requestInkRender()
+    }
+
+    /**
+     * Applies one pointer of [event] to the stroke. [action] is the stroke
+     * phase (DOWN, MOVE, UP or CANCEL); [discard] drops the stroke instead
+     * of committing it when the platform cancelled the touch.
+     */
+    private fun handleStrokePointer(event: MotionEvent, pointerIndex: Int, action: Int, discard: Boolean = false): Boolean {
+        val x = event.getX(pointerIndex)
+        val y = event.getY(pointerIndex)
+        val isStylusInput = isStylusPointer(event, pointerIndex)
+
+        if (action == MotionEvent.ACTION_DOWN &&
             !isStylusInput &&
             handleFingerSelectionTouch(x, y)
         ) {
@@ -851,18 +941,18 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         // will intercept ACTION_MOVE events, causing only dots to appear
         parent?.requestDisallowInterceptTouchEvent(true)
 
-        val pressure = normalizedPressure(event.pressure, isStylusInput)
+        val pressure = normalizedPressure(event.getPressure(pointerIndex), isStylusInput)
 
         // Get stylus tilt (altitude) - AXIS_TILT is tilt angle from perpendicular
         // 0 = perpendicular to screen, pi/2 = parallel to screen
-        val tilt = event.getAxisValue(MotionEvent.AXIS_TILT)
+        val tilt = event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex)
         val altitude = normalizedAltitudeFromTilt(tilt, isStylusInput)
 
         // Get stylus orientation (azimuth) - angle around the perpendicular axis
-        val azimuth = if (isStylusInput) event.getAxisValue(MotionEvent.AXIS_ORIENTATION) else 0f
+        val azimuth = if (isStylusInput) event.getAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex) else 0f
         val eventTimestamp = event.eventTime
 
-        when (event.actionMasked) {
+        when (action) {
             MotionEvent.ACTION_DOWN -> {
                 activeStrokeTool = currentToolType
                 // For select tool, check if tapping inside existing selection to move it
@@ -960,13 +1050,13 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
                 val historicalTimestamps = mutableListOf<Long>()
                 if (shouldProcessHistoricalPoints) {
                     for (i in 0 until historySize) {
-                        val hx = event.getHistoricalX(i)
-                        val hy = event.getHistoricalY(i)
-                        val hp = normalizedPressure(event.getHistoricalPressure(i), isStylusInput)
-                        val hTilt = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i)
+                        val hx = event.getHistoricalX(pointerIndex, i)
+                        val hy = event.getHistoricalY(pointerIndex, i)
+                        val hp = normalizedPressure(event.getHistoricalPressure(pointerIndex, i), isStylusInput)
+                        val hTilt = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pointerIndex, i)
                         val hAltitude = normalizedAltitudeFromTilt(hTilt, isStylusInput)
                         val hAzimuth = if (isStylusInput) {
-                            event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, i)
+                            event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex, i)
                         } else {
                             0f
                         }
@@ -1004,7 +1094,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 cancelHoldToShapePreview()
-                val isCancel = event.actionMasked == MotionEvent.ACTION_CANCEL
+                val isCancel = action == MotionEvent.ACTION_CANCEL
 
                 if (isTransformingSelection && drawingEngine != 0L) {
                     val didTransformSelection = hasSelectionMoveDelta && !isCancel
@@ -1057,14 +1147,15 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
                 queueEvent {
                     if (drawingEngine != 0L) {
                         setEraserCursor(drawingEngine, 0f, 0f, 0f, false)
-                        touchEnded(drawingEngine, if (isCancel) 0L else eventTimestamp)
+                        if (discard) cancelStroke(drawingEngine)
+                        else touchEnded(drawingEngine, if (isCancel) 0L else eventTimestamp)
                     }
                     if (currentToolType == "select") {
                         post { emitSelectionChange() }
                     }
                 }
                 requestInkRender()
-                if (currentToolType != "select") {
+                if (currentToolType != "select" && !discard) {
                     val payload = Arguments.createMap()
                     if (!isCancel && activeStrokeTool != null) payload.putString("completedStrokeTool", activeStrokeTool)
                     sendEvent("onDrawingChange", payload)
@@ -1473,6 +1564,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private external fun setRenderViewport(engine: Long, renderScale: Float, visibleLeft: Float, visibleTop: Float, visibleWidth: Float, visibleHeight: Float)
 
     // Touch handling with full stylus support
+    private external fun cancelStroke(engine: Long)
     private external fun touchBegan(engine: Long, x: Float, y: Float, pressure: Float, azimuth: Float, altitude: Float, timestamp: Long, isStylusInput: Boolean)
     private external fun touchMoved(engine: Long, x: Float, y: Float, pressure: Float, azimuth: Float, altitude: Float, timestamp: Long, isStylusInput: Boolean)
     private external fun touchEnded(engine: Long, timestamp: Long)

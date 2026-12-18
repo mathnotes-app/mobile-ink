@@ -450,6 +450,16 @@ Java_com_mathnotes_mobileink_MobileInkCanvasView_touchMoved(
 }
 
 JNIEXPORT void JNICALL
+Java_com_mathnotes_mobileink_MobileInkCanvasView_cancelStroke(JNIEnv* env, jobject obj, jlong contextPtr) {
+    auto* ctx = reinterpret_cast<DrawingContext*>(contextPtr);
+    if (ctx && ctx->engine) {
+        ctx->engine->cancelStroke();
+    } else {
+        LOGE("cancelStroke: context or engine is null!");
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_mathnotes_mobileink_MobileInkCanvasView_touchEnded(JNIEnv* env, jobject obj, jlong contextPtr, jlong timestamp) {
     auto* ctx = reinterpret_cast<DrawingContext*>(contextPtr);
     if (ctx && ctx->engine) {
