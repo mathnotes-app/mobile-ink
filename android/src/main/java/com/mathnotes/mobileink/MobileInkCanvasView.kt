@@ -1505,9 +1505,11 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     }
 
     private fun sendDrawingBeginEvent(x: Float, y: Float) {
+        // JS lays out in dp (iOS reports points); touches arrive in view pixels.
+        val density = resources.displayMetrics.density
         val payload = Arguments.createMap()
-        payload.putDouble("x", x.toDouble())
-        payload.putDouble("y", y.toDouble())
+        payload.putDouble("x", (x / density).toDouble())
+        payload.putDouble("y", (y / density).toDouble())
         sendEvent("onDrawingBegin", payload)
     }
 
