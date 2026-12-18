@@ -4,6 +4,8 @@ All notable changes to `@mathnotes/mobile-ink` will be documented here.
 
 ## [0.3.17] - 2026-12-18
 
+- Add `annotationsHidden` to `ContinuousDocumentCanvas`: shows only the page paper or PDF page, hides ink, images, text and the host overlay, and ignores all editing input in vertical and horizontal layouts while pan, zoom and page turns keep working. Replaces host patches that did this.
+- Android now supports the 0.3.16 smoothing levels, horizontal paging and double-tap zoom together with the native page paper view below.
 - Android: give each stroke to a single pointer, so a resting palm or extra fingers never feed or end it, and a stylus (S Pen, USI) that lands while a finger owns a stroke replaces that stroke.
 - Android: add `MobileInkBackgroundView`, the native page paper behind continuous documents. Android previously drew a flat colour, so ruled, grid, dotted and graph paper showed no pattern and imported PDF pages were blank. Patterns match iOS; PDF pages render off the main thread at up to 2048 px, with the iOS dark-mode treatment.
 - Android: queue a document load until the drawing engine exists instead of failing it. The engine is created when the TextureView surface becomes available, so reopening a notebook on a slow device left its saved ink unloaded and the canvas read-only. Loads no longer block the UI thread on the GL thread.

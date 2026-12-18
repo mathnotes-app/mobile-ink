@@ -31,6 +31,7 @@ High-level continuous notebook component.
 - `doubleTapZoomEnabled`: when `true`, a finger double tap returns to fit when zoomed and otherwise zooms in by `doubleTapZoomFactor` (default `2`) centered on the tap. It never fires for Apple Pencil, during ink input, on blocked overlay regions, or in finger-drawing mode. Content taps then wait for the double-tap window (about 260 ms).
 - `fitPageToWidth`: when `true`, a landscape viewport wider than the page fits the page width on first layout and rotation, and `scrollToPage` keeps the current zoom. Defaults to `false`.
 - `onPullPage()`: called when the user drags deliberately past the end of the last page, or swipes past the last page in horizontal mode, to ask for another page. `ContinuousDocumentCanvas` stops appending a page automatically after drawing on the last page when this is provided.
+- `annotationsHidden`: when `true` (`ContinuousDocumentCanvas` only), only the page paper or PDF page shows. Ink, images, text and the host `overlay` are hidden, and every editing input is ignored: Pencil and finger drawing, content taps, overlay touch exclusion, Pencil double-tap and pull-to-add-page. Pan, zoom, double-tap zoom and page turns keep working, in both page directions. The document data, autosave and export are unchanged. Defaults to `false`.
 - `showPageLabels`: whether the generic example-style page number labels render.
 - `overlay`: optional app-owned React content rendered inside the UI-thread
   transformed viewport. Use this for images, text boxes, or other overlays
