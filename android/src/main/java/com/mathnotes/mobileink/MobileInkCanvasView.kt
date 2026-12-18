@@ -73,7 +73,6 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
 
     // Pointer that owns the current stroke; see onTouchEvent.
     private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
-    private var activePointerIsStylus: Boolean = false
 
     // Eraser cursor state (for pixel eraser)
     private var eraserCursorX: Float = 0f
@@ -837,21 +836,21 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = event.getPointerId(0)
-                activePointerIsStylus = isStylusPointer(event, 0)
                 val handled = handleStrokePointer(event, 0, MotionEvent.ACTION_DOWN)
-                if (!handled) clearActivePointer()
+                if (!handled) activePointerId = MotionEvent.INVALID_POINTER_ID
                 return handled
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 val index = event.actionIndex
-                if (!isStylusPointer(event, index) || activePointerIsStylus) return true
-                if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
-                    if (activeStrokeTool == null) return true
-                    abandonActiveStroke()
+                if (!isStylusPointer(event, index)) return true
+                val ownerIndex = event.findPointerIndex(activePointerId)
+                if (ownerIndex >= 0) {
+                    // Only a finger stroke is replaced, never a stylus stroke or a selection move.
+                    if (isStylusPointer(event, ownerIndex) || activeStrokeTool == null) return true
+                    handleStrokePointer(event, ownerIndex, MotionEvent.ACTION_CANCEL, discard = true)
                 }
                 activePointerId = event.getPointerId(index)
-                activePointerIsStylus = true
-                if (!handleStrokePointer(event, index, MotionEvent.ACTION_DOWN)) clearActivePointer()
+                if (!handleStrokePointer(event, index, MotionEvent.ACTION_DOWN)) activePointerId = MotionEvent.INVALID_POINTER_ID
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -859,25 +858,17 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
                 if (index < 0) return true
                 return handleStrokePointer(event, index, MotionEvent.ACTION_MOVE)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                val index = event.actionIndex
-                if (event.getPointerId(index) != activePointerId) return true
-                val handled = if (isPlatformCancelled(event)) {
-                    handleStrokePointer(event, index, MotionEvent.ACTION_CANCEL, discard = true)
-                } else {
-                    handleStrokePointer(event, index, MotionEvent.ACTION_UP)
-                }
-                clearActivePointer()
-                return handled
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                val index = event.findPointerIndex(activePointerId)
-                if (index < 0) {
-                    clearActivePointer()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
+                val index = if (cancelled) event.findPointerIndex(activePointerId) else event.actionIndex
+                if (index < 0 || event.getPointerId(index) != activePointerId) {
+                    if (cancelled) activePointerId = MotionEvent.INVALID_POINTER_ID
                     return true
                 }
-                val handled = handleStrokePointer(event, index, MotionEvent.ACTION_CANCEL, discard = isPlatformCancelled(event))
-                clearActivePointer()
+                val discard = isPlatformCancelled(event)
+                val phase = if (cancelled || discard) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
+                val handled = handleStrokePointer(event, index, phase, discard)
+                activePointerId = MotionEvent.INVALID_POINTER_ID
                 return handled
             }
         }
@@ -893,25 +884,6 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private fun isPlatformCancelled(event: MotionEvent): Boolean =
         android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
             (event.flags and MotionEvent.FLAG_CANCELED) != 0
-
-    private fun clearActivePointer() {
-        activePointerId = MotionEvent.INVALID_POINTER_ID
-        activePointerIsStylus = false
-    }
-
-    /** Drops the finger stroke a stylus replaced; nothing reaches history. */
-    private fun abandonActiveStroke() {
-        cancelHoldToShapePreview()
-        showEraserCursor = false
-        activeStrokeTool = null
-        queueEvent {
-            if (drawingEngine != 0L) {
-                setEraserCursor(drawingEngine, 0f, 0f, 0f, false)
-                cancelStroke(drawingEngine)
-            }
-        }
-        requestInkRender()
-    }
 
     /**
      * Applies one pointer of [event] to the stroke. [action] is the stroke

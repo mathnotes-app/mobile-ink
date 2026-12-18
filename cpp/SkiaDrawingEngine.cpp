@@ -325,6 +325,10 @@ void SkiaDrawingEngine::cancelLasso() {
     std::lock_guard<std::recursive_mutex> lock(stateMutex_);
     if (!selection_->isLassoActive()) return;
     selection_->cancelLasso();
+    resetCurrentStroke();
+}
+
+void SkiaDrawingEngine::resetCurrentStroke() {
     currentPoints_.clear();
     currentPath_.reset();
     hasLastSmoothedPoint_ = false;
@@ -336,8 +340,10 @@ void SkiaDrawingEngine::cancelStroke() {
     std::lock_guard<std::recursive_mutex> lock(stateMutex_);
     if (currentPoints_.empty()) return;
     if (currentTool_ == "select") {
-        if (selection_->isLassoActive()) selection_->cancelLasso();
-    } else if (currentTool_ == "eraser") {
+        cancelLasso();
+        return;
+    }
+    if (currentTool_ == "eraser") {
         // Both eraser modes only preview until touchEnded commits them: the
         // object eraser marks pending deletions and the pixel eraser clears
         // the stroke surface directly. Restore the committed strokes.
@@ -348,11 +354,7 @@ void SkiaDrawingEngine::cancelStroke() {
     }
     clearActiveShapePreview();
     activeStrokeRenderer_->reset();
-    currentPoints_.clear();
-    currentPath_.reset();
-    hasLastSmoothedPoint_ = false;
-    predictedPointCount_ = 0;
-    currentStrokeUsesEnhancedPenProfile_ = false;
+    resetCurrentStroke();
 }
 
 void SkiaDrawingEngine::touchEnded(long timestamp) {

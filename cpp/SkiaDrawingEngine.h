@@ -392,6 +392,7 @@ private:
     void finishStroke(long endTimestamp = 0);
     void renderStrokeGeometry(SkCanvas* canvas, const Stroke& stroke, const SkPaint& paint);
     void clearActiveShapePreview();
+    void resetCurrentStroke();  // Clears the in-progress stroke's points and smoothing state.
     bool updateActiveShapePreviewForPoint(float x, float y);
     void redrawStrokes();
     void markStrokeCachesDirty();
