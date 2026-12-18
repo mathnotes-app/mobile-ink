@@ -341,6 +341,15 @@ describe('horizontal paging, zoom and smoothing', () => {
     tree.unmount();
   });
 
+  it('reports the page on every explicit scroll, even when it did not change', async () => {
+    // Hosts reset their own page after reloading data, then scroll back.
+    const { ref, onCurrentPageChange, tree } = await mount();
+    act(() => ref.current!.scrollToPage(1, false));
+    act(() => ref.current!.scrollToPage(1, false));
+    expect(onCurrentPageChange.mock.calls).toEqual([[1], [1]]);
+    tree.unmount();
+  });
+
   it('scrolls to a page by index and keeps the zoom when fitting the page width', async () => {
     const { ref, tree } = await mount({ pageDirection: 'horizontal', fitPageToWidth: true, contentPadding: 24 });
     act(() => ref.current!.scrollToPage(1));

@@ -181,14 +181,17 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     return { ...data, pages: data.pages.map(page => ({ ...page })) };
   }, [density, pageHeight]);
   const horizontal = props.pageDirection === 'horizontal';
-  const showPage = useCallback((index: number) => {
-    if (index === currentPage.current) return;
+  // Viewport-driven updates report only changes. An explicit scrollToPage
+  // always reports, because hosts reset their own page after reloads.
+  const showPage = useCallback((index: number, always = false) => {
+    if (!always && index === currentPage.current) return;
     currentPage.current = index; setVisiblePage(index);
     callbacks.current.onCurrentPageChange?.(index);
   }, []);
+  const showViewportPage = useCallback((index: number) => showPage(index), [showPage]);
   const scrollToPage = useCallback((index: number, animated = true) => {
     const bounded = Math.max(0, Math.min(pagesRef.current.length - 1, index));
-    showPage(bounded);
+    showPage(bounded, true);
     const current = viewport.current?.getTransform();
     if (callbacks.current.fitPageToWidth) {
       // Keep the zoom and place the page top at the padded top edge.
@@ -309,7 +312,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     <ZoomableInkViewport ref={viewport} style={styles.viewport} minScale={props.minScale ?? 1} maxScale={props.maxScale ?? 5}
       contentWidth={pageWidth} contentHeight={documentHeight} contentPadding={contentPadding} isLandscape
       fitContentToWidth={props.fitPageToWidth} onPullPage={props.onPullPage}
-      pageDirection={props.pageDirection} pageHeight={pageHeight} pageCount={pages.length} onPageIndexChange={showPage}
+      pageDirection={props.pageDirection} pageHeight={pageHeight} pageCount={pages.length} onPageIndexChange={showViewportPage}
       pageBackdropColor={backdropColor(props.displayAppearance)}
       doubleTapZoomEnabled={props.doubleTapZoomEnabled} doubleTapZoomFactor={props.doubleTapZoomFactor}
       fingerDrawingEnabled={props.fingerDrawingEnabled} enableMomentumScroll lockHorizontalPanNearFit
