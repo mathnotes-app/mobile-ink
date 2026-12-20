@@ -58,15 +58,20 @@ final class MobileInkPdfWriter {
     else { throw MobileInkPdfError.invalidPage }
 
     let canvas = CGRect(x: 0, y: 0, width: width, height: height)
-    let sheet = CGRect(x: 0, y: 0, width: 612, height: 792)
-    let bound = fit(canvas.size, in: sheet)
-    context.beginPDFPage(nil)
-    defer { context.endPDFPage() }
-
+    var sourcePage: CGPDFPage?
     if let pageNumber = page["pdfPage"] as? Int {
-      guard pageNumber > 0, let sourcePage = source?.page(at: pageNumber) else {
+      guard pageNumber > 0, let original = source?.page(at: pageNumber) else {
         throw MobileInkPdfError.invalidPage
       }
+      sourcePage = original
+    }
+    var sheet = try sheetRect(page["sheet"], canvas: canvas, sourcePage: sourcePage)
+    let bound = page["sheet"] == nil ? fit(canvas.size, in: sheet) : place(canvas.size, on: sheet)
+    let mediaBox = Data(bytes: &sheet, count: MemoryLayout<CGRect>.size)
+    context.beginPDFPage([kCGPDFContextMediaBox as String: mediaBox] as CFDictionary)
+    defer { context.endPDFPage() }
+
+    if let sourcePage {
       try drawOriginal(sourcePage, in: bound, context)
     }
 
@@ -103,6 +108,50 @@ final class MobileInkPdfWriter {
     self.context = nil
     didFinish = true
     return output
+  }
+
+  /// The page's paper size in points. Without a `sheet` option every page is
+  /// US Letter, as before. `{width, height}` sets an exact size. `"source"`
+  /// sizes the sheet so the imported page prints at its own physical size:
+  /// the canvas is scaled by the factor that maps the fitted page back to its
+  /// media box, so a canvas shaped like the page yields exactly that page size
+  /// and ink in any margin around a differently shaped page is kept.
+  private func sheetRect(_ option: Any?, canvas: CGRect, sourcePage: CGPDFPage?) throws -> CGRect {
+    let letter = CGRect(x: 0, y: 0, width: 612, height: 792)
+    let maximum: CGFloat = 14400
+    switch option {
+    case nil, is NSNull:
+      return letter
+    case let size as [String: Any]:
+      let width = number(size["width"], 0), height = number(size["height"], 0)
+      guard (1...maximum).contains(width), (1...maximum).contains(height) else { throw MobileInkPdfError.invalidPage }
+      return CGRect(x: 0, y: 0, width: width, height: height)
+    case let mode as String where mode == "source":
+      guard let sourcePage else { throw MobileInkPdfError.invalidPage }
+      let media = sourcePage.getBoxRect(.mediaBox)
+      guard media.width > 0, media.height > 0 else { throw MobileInkPdfError.invalidPage }
+      let mediaSize = CGRect(origin: .zero, size: media.size)
+      if place(canvas.size, on: mediaSize) == mediaSize { return mediaSize }
+      let placed = fit(media.size, in: canvas)
+      let scale = media.width / placed.width
+      let width = canvas.width * scale, height = canvas.height * scale
+      guard scale.isFinite, (1...maximum).contains(width), (1...maximum).contains(height) else {
+        throw MobileInkPdfError.invalidPage
+      }
+      return CGRect(x: 0, y: 0, width: width, height: height)
+    default:
+      throw MobileInkPdfError.invalidPage
+    }
+  }
+
+  /// Fits the canvas on a requested sheet. A canvas whose shape is within half
+  /// a percent of the sheet's (integer canvas heights for Letter, A4 or an
+  /// imported page) fills it exactly instead of leaving a sub-point margin;
+  /// the stretch is below 0.5% on one axis.
+  private func place(_ size: CGSize, on sheet: CGRect) -> CGRect {
+    let canvasAspect = size.width / size.height
+    let sheetAspect = sheet.width / sheet.height
+    return abs(canvasAspect / sheetAspect - 1) < 0.005 ? sheet : fit(size, in: sheet)
   }
 
   private func drawOriginal(_ page: CGPDFPage, in rect: CGRect, _ context: CGContext) throws {

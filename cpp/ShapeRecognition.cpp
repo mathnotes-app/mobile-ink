@@ -1,4 +1,5 @@
 #include "ShapeRecognition.h"
+#include "ChiselNib.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -18,7 +19,7 @@ bool isRecognizedShapeToolType(const std::string& toolType) {
 }
 
 bool isCenterlineStrokedToolType(const std::string& toolType) {
-    return toolType == "highlighter" || toolType == "marker";
+    return toolType == "highlighter" || toolType == "marker" || isChiselHighlighterToolType(toolType);
 }
 
 bool buildRecognizedShapePath(

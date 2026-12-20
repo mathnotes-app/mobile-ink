@@ -69,6 +69,14 @@ jobs:
       - name: Run selection history regression test
         run: npm run test:native:selection-smoke
 
+      - name: Run chisel highlighter rendering test
+        run: npm run test:native:chisel-smoke
+
+      - name: Run vector PDF export test
+        run: |
+          brew list poppler >/dev/null 2>&1 || brew install poppler
+          npm run test:native:pdf-export
+
       - name: Run drawing snapshot regression test
         run: npm run test:native:snapshot-smoke
 

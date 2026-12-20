@@ -100,3 +100,11 @@ export { resolveInkDisplayAppearance, supportsInkDisplayAppearance } from './nat
 
 export { createPdfInkProjector, supportsVectorPdfExport, writeVectorPdf } from "./pdfExport";
 export type { VectorPdfLayer, VectorPdfPage } from "./pdfExport";
+
+export {
+  CHISEL_HIGHLIGHTER_TOOL_TYPE,
+  INK_HIGHLIGHTER_TIPS,
+  isInkHighlighterTip,
+  nativeToolType,
+  type InkHighlighterTip,
+} from "./utils/highlighterTip";

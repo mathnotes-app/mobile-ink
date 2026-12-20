@@ -6,6 +6,7 @@ const mockLoad = jest.fn(async (_payloads: string[], _height: number) => true);
 const mockCapture = jest.fn(async (_count: number, _height: number) => ['first', 'second']);
 const mockClear = jest.fn();
 const mockRecordExternal = jest.fn(async () => true);
+const mockSetTool = jest.fn();
 let mockProps: any;
 let mockViewportProps: any;
 const mockViewportApi = {
@@ -29,7 +30,7 @@ jest.mock('../../NativeInkCanvas', () => ({
   NativeInkCanvas: require('react').forwardRef((props: any, ref: any) => {
     mockProps = props;
     require('react').useImperativeHandle(ref, () => ({ loadDocument: mockLoad, captureDocument: mockCapture,
-      setTool: jest.fn(), clearDocumentPage: mockClear, recordExternalEdit: mockRecordExternal }));
+      setTool: mockSetTool, clearDocumentPage: mockClear, recordExternalEdit: mockRecordExternal }));
     require('react').useEffect(() => { props.onCanvasReady(); }, [props.onCanvasReady]);
     return null;
   }),
@@ -421,4 +422,18 @@ describe('annotationsHidden', () => {
     expect(onPencilDoubleTap).toHaveBeenCalledTimes(1);
     tree.unmount();
   });
+});
+
+it('sends the chisel highlighter tip to the native engine as its own tool type', async () => {
+  const highlighter = { toolType: 'highlighter' as const, width: 12, color: '#ffeb3b', eraserMode: 'pixel' };
+  const tree = render(<ContinuousDocumentCanvas initialData={data} toolState={{ ...highlighter, tip: 'chisel' }} />);
+  await act(async () => {});
+  expect(mockSetTool).toHaveBeenLastCalledWith('highlighter-chisel', 12, '#ffeb3b', 'pixel');
+  tree.rerender(<ContinuousDocumentCanvas initialData={data} toolState={{ ...highlighter, tip: 'round' }} />);
+  await act(async () => {});
+  expect(mockSetTool).toHaveBeenLastCalledWith('highlighter', 12, '#ffeb3b', 'pixel');
+  tree.rerender(<ContinuousDocumentCanvas initialData={data} toolState={{ ...highlighter, toolType: 'pen', tip: 'chisel' }} />);
+  await act(async () => {});
+  expect(mockSetTool).toHaveBeenLastCalledWith('pen', 12, '#ffeb3b', 'pixel');
+  tree.unmount();
 });

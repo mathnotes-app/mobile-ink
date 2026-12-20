@@ -18,7 +18,7 @@ High-level continuous notebook component.
 
 ### Props
 
-- `toolState`: current tool, width, color, and eraser mode.
+- `toolState`: current tool, width, color, and eraser mode. An optional `tip` (`'round'` or `'chisel'`) selects the highlighter nib; it defaults to `'round'` and other tools ignore it. Chisel strokes are stored with the tool type `highlighter-chisel`, so each stroke keeps its nib and existing notebooks stay round.
 - `fingerDrawingEnabled`: when `false`, Apple Pencil draws and fingers navigate. When `true`, a finger can draw and navigation uses two-finger gestures.
 - `backgroundType`: generic page background, for example `plain`, `grid`, `lined`, `dotted`, `graph`, or `pdf`.
 - `pdfBackgroundBaseUri`: base URI used when `backgroundType="pdf"`.

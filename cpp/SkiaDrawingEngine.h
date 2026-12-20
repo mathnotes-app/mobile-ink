@@ -422,7 +422,8 @@ private:
         SkCanvas* canvas,
         const std::vector<Point>& points,
         const SkPath& cachedPath,
-        const SkPaint& paint
+        const SkPaint& paint,
+        bool chiselTip = false
     );
     const void* strokeTileContext_ = nullptr;
     sk_sp<SkImage> renderStrokeTile(SkCanvas* targetCanvas, const StrokeTileKey& key, int tileWidth, int tileHeight, float scale, const std::vector<size_t>& candidates, std::unordered_map<size_t, sk_sp<SkPicture>>& strokePictures, const sk_sp<SkImage>& base = nullptr);
