@@ -946,8 +946,9 @@ class MobileInkCanvasView: MTKView {
         }
     }
 
-    /// Selection bounds in the space touches are read in. Hit tests against
-    /// touch locations must use this rect (see MobileInkSelectionGeometry).
+    /// Selection bounds in the space touches are read in: document points in a
+    /// continuous document. Hit tests and selection events use this rect (see
+    /// MobileInkSelectionGeometry).
     private func selectionBoundsInTouchSpace(engine: OpaquePointer) -> CGRect? {
         guard getSelectionCount(engine) > 0 else {
             return nil
@@ -1956,7 +1957,9 @@ class MobileInkCanvasView: MTKView {
         guard let engine = drawingEngine else { return }
         let count = Int(getSelectionCount(engine))
         var payload: [String: Any] = ["count": count]
-        if count > 0, let selectionRect = selectionBoundsInView(engine: engine) {
+        // Hosts lay selections out in document coordinates, the space touches
+        // are read in, so report those rather than the cropped view's own.
+        if count > 0, let selectionRect = selectionBoundsInTouchSpace(engine: engine) {
             payload["bounds"] = [
                 "x": selectionRect.minX,
                 "y": selectionRect.minY,
