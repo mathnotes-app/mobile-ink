@@ -25,7 +25,7 @@ extern "C" bool warmGaneshMetalContext(void* contextPtr, void* devicePtr) {
             auto render = [&] {
                 return renderToGaneshMetalTexture(&drawing, contextPtr, (__bridge void*)texture, 256, 256, true);
             };
-            for (const char* tool : {"pen", "pencil", "marker", "highlighter", "crayon", "calligraphy"}) {
+            for (const char* tool : {"pen", "pencil", "marker", "highlighter", "highlighter-chisel", "crayon", "calligraphy"}) {
                 for (float pressure : {0.1f, 1.0f}) {
                     for (bool curved : {false, true}) {
                         drawing.clear();

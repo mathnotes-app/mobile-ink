@@ -17,6 +17,7 @@ import { PageBackgrounds, PageBreaks } from './PageStack';
 import { selectionBoundsToTouchRect } from './selectionTouchRects';
 import { backdropColor, styles } from './styles';
 import { useInkInputSuppression } from '../zoomable-ink-viewport/useInkInputSuppression';
+import { nativeToolType } from '../utils/highlighterTip';
 
 
 export type ContinuousDocumentCanvasRef = InfiniteInkCanvasRef & {
@@ -109,7 +110,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
   }, []);
   const applyTool = useCallback(() => {
     const tool = callbacks.current.toolState;
-    canvas.current?.setTool(tool.toolType, tool.width, tool.color, tool.eraserMode);
+    canvas.current?.setTool(nativeToolType(tool.toolType, tool.tip), tool.width, tool.color, tool.eraserMode);
   }, []);
   useEffect(() => { if (ready.current) applyTool(); }, [toolState, applyTool]);
   useEffect(() => {
@@ -225,7 +226,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     undo: () => { if (ready.current) canvas.current?.undo(); },
     redo: () => { if (ready.current) canvas.current?.redo(); },
     clearCurrentPage: () => { if (ready.current) canvas.current?.clearDocumentPage(currentPage.current, pageHeight * density); },
-    setTool: tool => canvas.current?.setTool(tool.toolType, tool.width, tool.color, tool.eraserMode),
+    setTool: tool => canvas.current?.setTool(nativeToolType(tool.toolType, tool.tip), tool.width, tool.color, tool.eraserMode),
     getCurrentPageIndex: () => currentPage.current,
     resetViewport: (animated = true) => animated ? viewport.current?.resetZoomAnimated() : viewport.current?.resetZoom(),
     scrollToPage,

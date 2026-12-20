@@ -9,6 +9,7 @@ import type {
   NativeInkCanvasRef,
 } from "../NativeInkCanvas";
 import type { InkSmoothingLevel, NativeSelectionBounds, NotebookPage, ToolType } from "../types";
+import type { InkHighlighterTip } from "../utils/highlighterTip";
 
 export type ContinuousEnginePoolAssignment = {
   page: NotebookPage;
@@ -20,6 +21,8 @@ export type ContinuousEnginePoolToolState = {
   width: number;
   color: string;
   eraserMode: string;
+  /** Highlighter nib; ignored by other tools. Defaults to "round". */
+  tip?: InkHighlighterTip;
 };
 
 export type ContinuousEnginePoolSlotRef = {

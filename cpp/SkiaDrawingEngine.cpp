@@ -1,5 +1,6 @@
 #include "SkiaDrawingEngine.h"
 #include "ShapeRecognition.h"
+#include "ChiselNib.h"
 #include "DrawingHistory.h"
 #include "DrawingSelection.h"
 #include "BackgroundRenderer.h"
@@ -659,6 +660,7 @@ void SkiaDrawingEngine::finishStroke(long endTimestamp) {
     if (!stroke.points.empty()) {
         if (currentStrokeUsesEnhancedPenProfile_
             || currentTool_ == "highlighter"
+            || isChiselHighlighterToolType(currentTool_)
             || currentTool_ == "marker"
             || currentTool_ == "crayon") {
             stroke.originalAlphaMod = 1.0f;
@@ -938,7 +940,7 @@ void SkiaDrawingEngine::setTool(const char* toolType) {
         currentPaint_.setStrokeCap(SkPaint::kRound_Cap);
         currentPaint_.setStrokeJoin(SkPaint::kRound_Join);
         currentPaint_.setBlendMode(SkBlendMode::kSrcOver);
-    } else if (tool == "highlighter") {
+    } else if (tool == "highlighter" || isChiselHighlighterToolType(tool)) {
         currentPaint_.setAlpha(140);  // Higher base alpha for visibility
         currentPaint_.setStrokeCap(SkPaint::kRound_Cap);
         currentPaint_.setStrokeJoin(SkPaint::kRound_Join);

@@ -7,6 +7,7 @@
 #include "DisplayAppearance.h"
 #include "PathRenderer.h"
 #include "ShapeRecognition.h"
+#include "ChiselNib.h"
 
 #include <algorithm>
 #include <cmath>
@@ -135,7 +136,8 @@ void SkiaDrawingEngine::renderStrokeGeometry(SkCanvas* canvas, const Stroke& str
     }
 
     if (isCenterlineStrokedToolType(stroke.toolType)) {
-        drawCenterlineStrokePath(canvas, stroke.points, stroke.path, displayPaint);
+        drawCenterlineStrokePath(canvas, stroke.points, stroke.path, displayPaint,
+            isChiselHighlighterToolType(stroke.toolType));
         return;
     }
 
@@ -224,13 +226,24 @@ void SkiaDrawingEngine::drawCenterlineStrokePath(
     SkCanvas* canvas,
     const std::vector<Point>& points,
     const SkPath& cachedPath,
-    const SkPaint& paint
+    const SkPaint& paint,
+    bool chiselTip
 ) {
     SkPath centerPath = cachedPath;
     if (centerPath.isEmpty()) {
         smoothPath(points, centerPath);
     }
     if (centerPath.isEmpty()) {
+        return;
+    }
+
+    if (chiselTip) {
+        // One winding fill keeps overlapping sweeps from compounding the
+        // multiply blend, and renders identically in tiles, thumbnails and
+        // the Quartz PDF canvas.
+        SkPaint fillPaint = paint;
+        fillPaint.setStyle(SkPaint::kFill_Style);
+        canvas->drawPath(buildChiselNibPath(centerPath, averageCalculatedWidth(points)), fillPaint);
         return;
     }
 
@@ -267,7 +280,8 @@ void SkiaDrawingEngine::renderActiveContent(SkCanvas* canvas) {
             if (previewPaint.asBlendMode() == SkBlendMode::kMultiply) {
                 previewPaint.setBlendMode(SkBlendMode::kSrcOver);
             }
-            drawCenterlineStrokePath(canvas, currentPoints_, SkPath(), previewPaint);
+            drawCenterlineStrokePath(canvas, currentPoints_, SkPath(), previewPaint,
+                isChiselHighlighterToolType(currentTool_));
         } else {
             ActiveStrokeViewport viewport;
             viewport.scale = renderScale_;

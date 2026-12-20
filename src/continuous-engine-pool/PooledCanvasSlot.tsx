@@ -20,6 +20,7 @@ import {
   waitForNextFrame,
 } from "./helpers";
 import { getPageRenderViewport } from "./renderViewport";
+import { nativeToolType } from "../utils/highlighterTip";
 import type {
   ContinuousEnginePoolAssignment,
   ContinuousEnginePoolSlotRef,
@@ -158,7 +159,7 @@ export const PooledCanvasSlot = memo(forwardRef<PooledCanvasSlotHandle, PooledCa
 
     const applyToolState = useCallback((toolState: ContinuousEnginePoolToolState) => {
       canvasRef.current?.setTool(
-        toolState.toolType,
+        nativeToolType(toolState.toolType, toolState.tip),
         toolState.width,
         toolState.color,
         toolState.eraserMode,

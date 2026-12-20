@@ -22,6 +22,10 @@ struct PdfExportSmoke {
     context.textPosition = CGPoint(x: 70, y: 700)
     CTLineDraw(CTLineCreateWithAttributedString(label), context)
     context.endPDFPage()
+    // A second, A4 source page for the per-page sheet sizes below.
+    var a4 = CGRect(x: 0, y: 0, width: 595.28, height: 841.89)
+    context.beginPDFPage([kCGPDFContextMediaBox as String: Data(bytes: &a4, count: MemoryLayout<CGRect>.size)] as CFDictionary)
+    context.endPDFPage()
     context.closePDF()
 
     func ink(textured: Bool) throws -> [String: Any] {
@@ -35,9 +39,38 @@ struct PdfExportSmoke {
     let writer = try MobileInkPdfWriter(output: root.appendingPathComponent("export.pdf"), sourceUri: original.absoluteString)
     try writer.append(["width": 612, "height": 792, "density": 2, "pdfPage": 1, "layers": [try ink(textured: false), text]])
     try writer.append(["width": 612, "height": 792, "density": 2, "paper": "dotted", "layers": [try ink(textured: true)]])
+    // Explicit paper sizes print at exactly that size; integer canvas heights
+    // that match the paper's shape fill it with no margin.
+    try writer.append(["width": 1640, "height": 2320, "density": 2, "paper": "lined",
+                       "sheet": ["width": 595.28, "height": 841.89], "layers": []])
+    try writer.append(["width": 1640, "height": 2122, "density": 2, "paper": "plain",
+                       "sheet": ["width": 612, "height": 792], "layers": []])
+    // "source" keeps an imported page's own size: a canvas of the page's shape
+    // prints at exactly the media box, and a Letter-shaped canvas holding an
+    // A4 page grows the sheet around it so margin ink is never clipped.
+    try writer.append(["width": 1640, "height": 2320, "density": 2, "pdfPage": 2, "sheet": "source", "layers": []])
+    try writer.append(["width": 1640, "height": 2122, "density": 2, "pdfPage": 2, "sheet": "source", "layers": []])
+    for invalid: Any in [["width": 0, "height": 792], ["width": 612, "height": 99999], "letter"] {
+      do {
+        try writer.append(["width": 612, "height": 792, "density": 2, "paper": "plain", "sheet": invalid, "layers": []])
+        preconditionFailure("invalid sheet \(invalid) was accepted")
+      } catch MobileInkPdfError.invalidPage {}
+    }
+    do {
+      try writer.append(["width": 612, "height": 792, "density": 2, "paper": "plain", "sheet": "source", "layers": []])
+      preconditionFailure("source sheet without a PDF page was accepted")
+    } catch MobileInkPdfError.invalidPage {}
     let output = try writer.finish()
     let pdf = CGPDFDocument(output as CFURL)!
-    precondition(pdf.numberOfPages == 2)
+    precondition(pdf.numberOfPages == 6)
+    func mediaBox(_ number: Int) -> CGRect { pdf.page(at: number)!.getBoxRect(.mediaBox) }
+    func near(_ value: CGFloat, _ expected: CGFloat) -> Bool { abs(value - expected) < 0.01 }
+    precondition(near(mediaBox(1).width, 612) && near(mediaBox(1).height, 792), "default sheet stays US Letter")
+    precondition(near(mediaBox(3).width, 595.28) && near(mediaBox(3).height, 841.89), "A4 sheet is exact: \(mediaBox(3))")
+    precondition(near(mediaBox(4).width, 612) && near(mediaBox(4).height, 792), "Letter sheet is exact: \(mediaBox(4))")
+    precondition(near(mediaBox(5).width, 595.28) && near(mediaBox(5).height, 841.89), "source page keeps A4: \(mediaBox(5))")
+    let grown = mediaBox(6)
+    precondition(near(grown.height, 841.89) && grown.width > 595.28 + 20, "source sheet grows around a differently shaped canvas: \(grown)")
     let page = pdf.page(at: 1)!
     let rendered = CGContext(data: nil, width: 612, height: 792, bitsPerComponent: 8, bytesPerRow: 4 * 612,
                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -66,6 +99,6 @@ struct PdfExportSmoke {
     let imagePages = images.split(separator: "\n").dropFirst(2).compactMap { $0.split(separator: " ").first }
     precondition(!imagePages.isEmpty && imagePages.allSatisfy { $0 == "2" },
                  "only the intrinsic crayon texture should be a bitmap: \(images)")
-    print("PDF preserves original and added text, pen geometry and erased areas; crayon texture stays isolated")
+    print("PDF preserves original and added text, pen geometry and erased areas; crayon texture stays isolated; sheet sizes are exact")
   }
 }

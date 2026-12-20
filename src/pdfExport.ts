@@ -12,6 +12,13 @@ export type VectorPdfPage = {
   width: number;
   height: number;
   density: number;
+  /**
+   * Paper size of this page in PDF points. Defaults to US Letter (612 x 792)
+   * with the canvas fitted inside. `"source"` (with `pdfPage`) prints the
+   * imported page at its own size; ink outside a differently shaped page is
+   * kept by extending the sheet around it.
+   */
+  sheet?: { width: number; height: number } | "source";
   pdfPage?: number;
   paper?: string;
   pageIndex?: number;

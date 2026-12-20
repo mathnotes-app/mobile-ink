@@ -10,6 +10,7 @@
 
 #include <iostream>
 
+#include "../cpp/ContinuousDocumentPages.h"
 #include "../cpp/SkiaDrawingEngine.h"
 
 using namespace nativedrawing;
@@ -226,7 +227,55 @@ void cancelledLassoAllowsOverlayHistory() {
 
 }  // namespace
 
+// A continuous document is one engine; pages are partitions by each stroke's
+// first point. Dragging a lasso selection past a page seam must hand the
+// strokes to the destination page in one undoable step.
+void lassoMoveAcrossPageSeamTransfersOwnership() {
+  constexpr float kPageHeight = 1061.0f;
+  SkiaDrawingEngine engine(820, static_cast<int>(kPageHeight * 2), true);
+  drawStroke(engine, 900.0f);
+  drawStroke(engine, 300.0f);
+  auto owners = [&] {
+    const auto pages = partitionContinuousDocument(engine.snapshotDrawing(), 2, kPageHeight);
+    return std::make_pair(pages[0].strokes.size(), pages[1].strokes.size());
+  };
+  check(owners() == std::make_pair<size_t, size_t>(2, 0), "both strokes start on page 1");
+
+  lasso(engine, 80.0f, 870.0f, 320.0f, 930.0f);
+  check(engine.getSelectionCount() == 1, "lasso selects the stroke near the page bottom");
+  engine.moveSelection(0.0f, 200.0f);
+  engine.moveSelection(0.0f, 100.0f);
+  engine.finalizeMove();
+  const auto moved = partitionContinuousDocument(engine.snapshotDrawing(), 2, kPageHeight);
+  check(moved[0].strokes.size() == 1 && moved[1].strokes.size() == 1, "the moved stroke now belongs to page 2");
+  if (moved[1].strokes.size() == 1) {
+    const float localY = moved[1].strokes[0].points.front().y;
+    check(localY > 100.0f && localY < 160.0f, "page 2 stores the moved stroke in page-local coordinates");
+  }
+
+  engine.undo();
+  check(owners() == std::make_pair<size_t, size_t>(2, 0), "one undo returns the moved stroke to page 1");
+  engine.redo();
+  check(owners() == std::make_pair<size_t, size_t>(1, 1), "redo moves it back to page 2");
+}
+
+void lassoDeleteIsUndoable() {
+  SkiaDrawingEngine engine(820, 1061);
+  drawStroke(engine, 200.0f);
+  drawStroke(engine, 600.0f);
+  lasso(engine, 80.0f, 150.0f, 320.0f, 250.0f);
+  check(engine.getSelectionCount() == 1, "lasso selects one stroke for deletion");
+  engine.deleteSelection();
+  check(!strokeAt(engine, 200.0f) && strokeAt(engine, 600.0f), "lasso delete removes only the selection");
+  engine.undo();
+  check(strokeAt(engine, 200.0f) && strokeAt(engine, 600.0f), "undo restores lasso-deleted ink");
+  engine.redo();
+  check(!strokeAt(engine, 200.0f), "redo deletes the lasso selection again");
+}
+
 int main() {
+  lassoMoveAcrossPageSeamTransfersOwnership();
+  lassoDeleteIsUndoable();
   undoThenDeleteDoesNotCrash();
   undoNeverRetargetsSelection();
   redoAndClearDropSelection();
