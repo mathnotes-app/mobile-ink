@@ -965,8 +965,13 @@ class MobileInkCanvasView: MTKView {
         return rect
     }
 
+    /// Hosts that draw their own selection actions hide the built-in toolbar.
+    var selectionToolbarHidden = false {
+        didSet { updateSelectionToolbarFrame() }
+    }
+
     private func updateSelectionToolbarFrame() {
-        guard !isReleased, let engine = drawingEngine, let selectionRect = selectionBoundsInView(engine: engine) else {
+        guard !isReleased, !selectionToolbarHidden, let engine = drawingEngine, let selectionRect = selectionBoundsInView(engine: engine) else {
             selectionToolbar.isHidden = true
             return
         }

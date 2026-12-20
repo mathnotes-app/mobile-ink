@@ -1522,6 +1522,29 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         }
     }
 
+    /**
+     * The selected strokes as a PNG data URI and their rendered rect in view
+     * points (padding included); "empty" without a selection.
+     */
+    fun getSelectionImage(outputScale: Float, padding: Float, backgroundArgb: Int): SelectionImageResult {
+        if (drawingEngine == 0L) return SelectionImageResult.Failed("Ink canvas is unavailable")
+        val density = resources.displayMetrics.density
+        if (!outputScale.isFinite() || outputScale <= 0f || !padding.isFinite() || padding < 0f || density <= 0f) {
+            return SelectionImageResult.Failed("Invalid selection image options")
+        }
+        val bounds = FloatArray(4)
+        // Engine units are pixels: convert the requested points to engine units.
+        val png = runOnGlThreadSync {
+            if (drawingEngine != 0L) renderSelectionPng(drawingEngine, outputScale / density, padding * density, backgroundArgb, bounds)
+            else null
+        } ?: return SelectionImageResult.Failed("Selection image could not be rendered")
+        if (png.isEmpty()) return SelectionImageResult.Empty
+        return SelectionImageResult.Image(
+            "data:image/png;base64," + android.util.Base64.encodeToString(png, android.util.Base64.NO_WRAP),
+            bounds[0] / density, bounds[1] / density, (bounds[2] - bounds[0]) / density, (bounds[3] - bounds[1]) / density,
+        )
+    }
+
     fun getBase64PngData(scale: Float): String? {
         if (drawingEngine == 0L || logicalWidth == 0 || logicalHeight == 0) return null
         return runOnGlThreadSync { exportToBase64(scale, Bitmap.CompressFormat.PNG, 100) }
@@ -1635,6 +1658,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private external fun cancelSelectionTransform(engine: Long)
     private external fun getSelectionCount(engine: Long): Int
     private external fun getSelectionBounds(engine: Long): FloatArray?
+    private external fun renderSelectionPng(engine: Long, outputScale: Float, padding: Float, backgroundArgb: Int, outBounds: FloatArray): ByteArray?
 
     // State queries
     private external fun canUndo(engine: Long): Boolean

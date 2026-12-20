@@ -235,6 +235,10 @@ func getSelectionCount(_ engine: OpaquePointer) -> Int32
 func getSelectionBounds(_ engine: OpaquePointer, _ outBounds: UnsafeMutablePointer<Float>)
 
 // MARK: - Serialization
+@_silgen_name("renderSelectionPNG")
+func renderSelectionPNG(_ engine: OpaquePointer, _ outputScale: Float, _ padding: Float, _ backgroundArgb: UInt32,
+                        _ outBounds: UnsafeMutablePointer<Float>, _ outSize: UnsafeMutablePointer<Int32>) -> UnsafeMutablePointer<UInt8>?
+
 @_silgen_name("serializeDrawing")
 func serializeDrawing(_ engine: OpaquePointer, _ outSize: UnsafeMutablePointer<Int32>) -> UnsafeMutablePointer<UInt8>?
 

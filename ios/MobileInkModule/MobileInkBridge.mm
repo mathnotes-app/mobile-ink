@@ -806,6 +806,22 @@ bool replaceDrawingSnapshot(void* engine, void* snapshot) {
     } catch (...) { return false; }
 }
 
+// PNG of the selected strokes; Swift frees the buffer with freeSerializedData.
+// nullptr with *outSize == 0 means nothing is selected; -1 marks a failure.
+uint8_t* renderSelectionPNG(void* engine, float outputScale, float padding, uint32_t backgroundArgb,
+                            float* outBounds, int* outSize) {
+    if (!outSize) return nullptr;
+    *outSize = -1;
+    if (!engine || !outBounds) return nullptr;
+    try {
+        return copyToSerializedBuffer(static_cast<SkiaDrawingEngine*>(engine)->renderSelectionPng(
+            outputScale, padding, backgroundArgb, outBounds), outSize);
+    } catch (...) {
+        *outSize = -1;
+        return nullptr;
+    }
+}
+
 uint8_t* serializeDrawingSnapshot(void* snapshot, int* outSize) {
     if (!outSize) return nullptr;
     *outSize = -1;

@@ -110,6 +110,11 @@ public:
     void endSelectionDrag();           // Clear drag state
     int getSelectionCount() const;
     std::vector<float> getSelectionBounds(); // Returns [minX, minY, maxX, maxY]
+    // PNG of only the selected strokes in authored colors, over an ARGB
+    // background (0 for transparent). outBounds receives the rendered engine
+    // rect [minX, minY, maxX, maxY], padding included. Empty when nothing is
+    // selected or the image cannot be produced.
+    std::vector<uint8_t> renderSelectionPng(float outputScale, float padding, uint32_t backgroundArgb, float outBounds[4]);
 
     // Rendering
     void render(SkCanvas* canvas);

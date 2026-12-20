@@ -811,6 +811,31 @@ Java_com_mathnotes_mobileink_MobileInkCanvasView_getSelectionBounds(JNIEnv* env,
     return nullptr;
 }
 
+// PNG of the selected strokes; outBounds receives [minX, minY, maxX, maxY] in
+// engine pixels. Returns an empty array without a selection, null on failure.
+JNIEXPORT jbyteArray JNICALL
+Java_com_mathnotes_mobileink_MobileInkCanvasView_renderSelectionPng(
+    JNIEnv* env, jobject obj, jlong contextPtr, jfloat outputScale, jfloat padding, jint backgroundArgb,
+    jfloatArray outBounds) {
+    auto* ctx = reinterpret_cast<DrawingContext*>(contextPtr);
+    if (!ctx || !ctx->engine || !outBounds || env->GetArrayLength(outBounds) != 4) return nullptr;
+    float bounds[4] = {0, 0, 0, 0};
+    std::vector<uint8_t> png;
+    try {
+        png = ctx->engine->renderSelectionPng(outputScale, padding, static_cast<uint32_t>(backgroundArgb), bounds);
+    } catch (...) {
+        return nullptr;
+    }
+    if (png.size() > static_cast<size_t>(INT32_MAX)) return nullptr;
+    jbyteArray result = env->NewByteArray(static_cast<jsize>(png.size()));
+    if (!result) return nullptr;
+    if (!png.empty()) {
+        env->SetByteArrayRegion(result, 0, static_cast<jsize>(png.size()), reinterpret_cast<const jbyte*>(png.data()));
+        env->SetFloatArrayRegion(outBounds, 0, 4, bounds);
+    }
+    return result;
+}
+
 // State queries
 JNIEXPORT jboolean JNICALL
 Java_com_mathnotes_mobileink_MobileInkCanvasView_canUndo(JNIEnv* env, jobject obj, jlong contextPtr) {

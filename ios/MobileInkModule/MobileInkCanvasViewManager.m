@@ -19,6 +19,7 @@ RCT_EXPORT_VIEW_PROPERTY(renderSuspended, BOOL)
 RCT_EXPORT_VIEW_PROPERTY(renderBackend, NSString)
 RCT_EXPORT_VIEW_PROPERTY(drawingPolicy, NSString)
 RCT_EXPORT_VIEW_PROPERTY(holdToShapeEnabled, BOOL)
+RCT_EXPORT_VIEW_PROPERTY(selectionToolbarHidden, BOOL)
 RCT_EXPORT_VIEW_PROPERTY(smoothingLevel, NSString)
 RCT_EXPORT_VIEW_PROPERTY(viewportMotionActive, BOOL)
 RCT_EXPORT_VIEW_PROPERTY(continuousDocument, BOOL)
@@ -60,6 +61,11 @@ RCT_EXTERN_METHOD(getBase64JpegData:(nonnull NSNumber *)node
 RCT_EXTERN_METHOD(performCopy:(nonnull NSNumber *)node)
 RCT_EXTERN_METHOD(performPaste:(nonnull NSNumber *)node)
 RCT_EXTERN_METHOD(performDelete:(nonnull NSNumber *)node)
+RCT_EXTERN_METHOD(getSelectionImage:(nonnull NSNumber *)node
+                  outputScale:(CGFloat)outputScale
+                  padding:(CGFloat)padding
+                  background:(NSString *)background
+                  callback:(RCTResponseSenderBlock)callback)
 RCT_EXTERN_METHOD(simulatePencilDoubleTap:(nonnull NSNumber *)node
                   callback:(RCTResponseSenderBlock)callback)
 

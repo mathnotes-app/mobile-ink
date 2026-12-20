@@ -4,7 +4,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { NativeInkCanvas, type NativeInkCanvasRef } from '../NativeInkCanvas';
 import ZoomableInkViewport, { type ZoomableInkViewportRef, type TouchExclusionRect } from '../ZoomableInkViewport';
 import { waitForNextFrame } from '../continuous-engine-pool/helpers';
-import type { NotebookPage, SerializedNotebookData } from '../types';
+import type { NativeSelectionImage, NativeSelectionImageOptions, NotebookPage, SerializedNotebookData } from '../types';
 import type { InfiniteInkCanvasProps, InfiniteInkCanvasRef, InfiniteInkViewportTransform } from './types';
 import { DEFAULT_CONTENT_PADDING, DEFAULT_PAGE_HEIGHT, DEFAULT_PAGE_WIDTH } from './constants';
 import { clonePage, getVisiblePageIndex, parseNotebookData } from './notebookPages';
@@ -23,6 +23,16 @@ import { nativeToolType } from '../utils/highlighterTip';
 export type ContinuousDocumentCanvasRef = InfiniteInkCanvasRef & {
   recordExternalEdit: (before: string, after: string) => Promise<boolean>;
   reserveLayerOrder: () => Promise<number>;
+  /** Copies the lasso selection to the engine clipboard used by pasteSelection. */
+  copySelection: () => void;
+  pasteSelection: () => void;
+  deleteSelection: () => void;
+  /**
+   * The selected strokes as a PNG in authored colors, with the rendered
+   * rect in document points (y counts from the top of the first page), or
+   * null without a selection.
+   */
+  getSelectionImage: (options?: NativeSelectionImageOptions) => Promise<NativeSelectionImage | null>;
 };
 export type ContinuousDocumentCanvasProps = InfiniteInkCanvasProps & {
   /** Apply this host-owned overlay patch after a native undo/redo. */
@@ -34,6 +44,13 @@ export type ContinuousDocumentCanvasProps = InfiniteInkCanvasProps & {
   /** A normal ink or eraser gesture completed, excluding cancelled gestures and history. */
   onStrokeEnd?: (tool: string) => void;
   documentImageLayersJSON?: string;
+  /** iOS: hide the built-in Copy/Paste/Delete bar when the host draws its own. */
+  nativeSelectionToolbarHidden?: boolean;
+  /**
+   * Non-interactive content above the ink in document coordinates that stays
+   * visible while annotations are hidden (for example search highlights).
+   */
+  persistentOverlay?: React.ReactNode;
 };
 
 /**
@@ -223,6 +240,11 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
       ? canvas.current.recordExternalEdit(before, after) : Promise.resolve(false),
     reserveLayerOrder: () => ready.current && canvas.current
       ? canvas.current.reserveLayerOrder() : Promise.reject(new Error('Document canvas is not ready')),
+    copySelection: () => { if (ready.current) canvas.current?.performCopy(); },
+    pasteSelection: () => { if (ready.current) canvas.current?.performPaste(); },
+    deleteSelection: () => { if (ready.current) canvas.current?.performDelete(); },
+    getSelectionImage: options => ready.current && canvas.current
+      ? canvas.current.getSelectionImage(options) : Promise.reject(new Error('Document canvas is not ready')),
     undo: () => { if (ready.current) canvas.current?.undo(); },
     redo: () => { if (ready.current) canvas.current?.redo(); },
     clearCurrentPage: () => { if (ready.current) canvas.current?.clearDocumentPage(currentPage.current, pageHeight * density); },
@@ -340,6 +362,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
             zoomPreparationTarget={zoomPreparationTarget ? JSON.stringify(zoomPreparationTarget) : undefined}
             onZoomPreparationReady={onZoomPreparationReady}
             drawingPolicy={props.fingerDrawingEnabled ? 'anyinput' : 'pencilonly'} onCanvasReady={onReady}
+            selectionToolbarHidden={props.nativeSelectionToolbarHidden}
             holdToShapeEnabled={props.holdToShapeEnabled}
             smoothingLevel={props.smoothingLevel}
             viewportMotionActive={viewportMotionActive}
@@ -388,6 +411,8 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
             }}
             onPencilDoubleTap={event => { if (!callbacks.current.annotationsHidden) callbacks.current.onPencilDoubleTap?.(event); }} />
           <PageBreaks pages={pages} pageHeight={pageHeight} displayAppearance={props.displayAppearance} />
+          {props.persistentOverlay ? <View testID="continuous-document-persistent-overlay" pointerEvents="none"
+            style={[StyleSheet.absoluteFillObject, { zIndex: 3 }]}>{props.persistentOverlay}</View> : null}
         </View>
       </View>
     </ZoomableInkViewport>

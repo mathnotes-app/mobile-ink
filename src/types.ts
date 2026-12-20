@@ -29,6 +29,25 @@ export type NativeSelectionBounds = {
   height: number;
 };
 
+/** Options for rendering the lasso selection to an image. */
+export type NativeSelectionImageOptions = {
+  /** Output pixels per document point. Defaults to 2, at most 8. */
+  scale?: number;
+  /** Document points of margin around the selected ink. Defaults to 0. */
+  padding?: number;
+  /** "transparent" (default) or an opaque "#RRGGBB" paper color. */
+  background?: string;
+};
+
+/** The selected strokes as a PNG and the document rect it covers, in points. */
+export type NativeSelectionImage = {
+  uri: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
 export type InkTextBox = {
   id: string;
   x: number;
