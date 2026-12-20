@@ -35,6 +35,19 @@ enum MobileInkSelectionGeometry {
     touchSpaceRect.offsetBy(dx: -origin.x, dy: -origin.y)
   }
 
+  /// A touch-space rect as reported to JavaScript. Selection events and
+  /// selection images report document points, the coordinates JavaScript
+  /// lays pages out in, so they use the touch-space rect: the view-local rect
+  /// would be offset by the crop origin once the document scrolls.
+  static func documentPayload(_ touchSpaceRect: CGRect) -> [String: CGFloat] {
+    [
+      "x": touchSpaceRect.minX,
+      "y": touchSpaceRect.minY,
+      "width": touchSpaceRect.width,
+      "height": touchSpaceRect.height,
+    ]
+  }
+
   static func contains(_ rect: CGRect, _ location: CGPoint, padding: CGFloat) -> Bool {
     rect.insetBy(dx: -padding, dy: -padding).contains(location)
   }

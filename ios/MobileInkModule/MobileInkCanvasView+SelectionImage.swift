@@ -8,8 +8,8 @@ func selectionImageBackgroundArgb(_ value: String) -> UInt32? {
 }
 
 extension MobileInkCanvasView {
-  /// The selected strokes as a PNG data URI plus their rendered rect in view
-  /// points (padding included), or ["empty": true] without a selection.
+  /// The selected strokes as a PNG data URI plus their rendered rect in
+  /// document points (padding included), or ["empty": true] without a selection.
   func selectionImage(outputScale: CGFloat, padding: CGFloat, background: String) -> [String: Any] {
     guard !isReleased, let engine = drawingEngine else { return ["error": "Ink canvas is unavailable"] }
     guard outputScale.isFinite, outputScale > 0, padding.isFinite, padding >= 0, scaleX > 0, scaleY > 0 else {
@@ -28,13 +28,12 @@ extension MobileInkCanvasView {
       return size == 0 ? ["empty": true] : ["error": "Selection image could not be rendered"]
     }
     defer { freeSerializedData(data) }
+    guard let rect = MobileInkSelectionGeometry.touchSpaceRect(bounds: bounds, scaleX: scaleX, scaleY: scaleY) else {
+      return ["error": "Selection image bounds are invalid"]
+    }
     let png = Data(bytes: data, count: Int(size))
-    return [
-      "uri": "data:image/png;base64," + png.base64EncodedString(),
-      "x": CGFloat(bounds[0]) / scaleX - frame.minX,
-      "y": CGFloat(bounds[1]) / scaleY - frame.minY,
-      "width": CGFloat(bounds[2] - bounds[0]) / scaleX,
-      "height": CGFloat(bounds[3] - bounds[1]) / scaleY,
-    ]
+    var result: [String: Any] = MobileInkSelectionGeometry.documentPayload(rect)
+    result["uri"] = "data:image/png;base64," + png.base64EncodedString()
+    return result
   }
 }

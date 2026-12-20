@@ -29,6 +29,12 @@ struct SelectionGeometrySmoke {
     precondition(!viewRect.contains(pressInsideSelection),
                  "The view-local rect must not be used for document-space touches")
 
+    // Selection events and images report document points however far the
+    // document has scrolled: the cropped view's origin must not leak in.
+    precondition(MobileInkSelectionGeometry.documentPayload(touchRect) == ["x": 380, "y": 1478, "width": 60, "height": 80],
+                 "Reported selection bounds are document points in a scrolled document")
+    precondition(MobileInkSelectionGeometry.documentPayload(touchRect) != MobileInkSelectionGeometry.documentPayload(viewRect))
+
     precondition(MobileInkSelectionGeometry.touchSpaceRect(bounds: [10, 10, 5, 20], scaleX: scale, scaleY: scale) == nil)
     precondition(MobileInkSelectionGeometry.touchSpaceRect(bounds: [0, 0, .infinity, 20], scaleX: scale, scaleY: scale) == nil)
     precondition(MobileInkSelectionGeometry.touchSpaceRect(bounds: [0, 0, .nan, 20], scaleX: scale, scaleY: scale) == nil)

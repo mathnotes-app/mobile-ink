@@ -1956,13 +1956,8 @@ class MobileInkCanvasView: MTKView {
         guard let engine = drawingEngine else { return }
         let count = Int(getSelectionCount(engine))
         var payload: [String: Any] = ["count": count]
-        if count > 0, let selectionRect = selectionBoundsInView(engine: engine) {
-            payload["bounds"] = [
-                "x": selectionRect.minX,
-                "y": selectionRect.minY,
-                "width": selectionRect.width,
-                "height": selectionRect.height,
-            ]
+        if count > 0, let selectionRect = selectionBoundsInTouchSpace(engine: engine) {
+            payload["bounds"] = MobileInkSelectionGeometry.documentPayload(selectionRect)
         } else {
             payload["bounds"] = NSNull()
         }
