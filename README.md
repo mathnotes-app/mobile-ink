@@ -1,5 +1,7 @@
 # @mathnotes/mobile-ink
 
+English | [简体中文](README.zh-CN.md)
+
 Production-grade React Native ink primitives extracted from the MathNotes canvas.
 
 <p>
