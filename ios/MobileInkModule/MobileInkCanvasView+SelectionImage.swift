@@ -8,8 +8,9 @@ func selectionImageBackgroundArgb(_ value: String) -> UInt32? {
 }
 
 extension MobileInkCanvasView {
-  /// The selected strokes as a PNG data URI plus their rendered rect in view
-  /// points (padding included), or ["empty": true] without a selection.
+  /// The selected strokes as a PNG data URI plus their rendered rect in the
+  /// superview's points (document points in a continuous document, padding
+  /// included), or ["empty": true] without a selection.
   func selectionImage(outputScale: CGFloat, padding: CGFloat, background: String) -> [String: Any] {
     guard !isReleased, let engine = drawingEngine else { return ["error": "Ink canvas is unavailable"] }
     guard outputScale.isFinite, outputScale > 0, padding.isFinite, padding >= 0, scaleX > 0, scaleY > 0 else {
@@ -31,8 +32,8 @@ extension MobileInkCanvasView {
     let png = Data(bytes: data, count: Int(size))
     return [
       "uri": "data:image/png;base64," + png.base64EncodedString(),
-      "x": CGFloat(bounds[0]) / scaleX - frame.minX,
-      "y": CGFloat(bounds[1]) / scaleY - frame.minY,
+      "x": CGFloat(bounds[0]) / scaleX,
+      "y": CGFloat(bounds[1]) / scaleY,
       "width": CGFloat(bounds[2] - bounds[0]) / scaleX,
       "height": CGFloat(bounds[3] - bounds[1]) / scaleY,
     ]
