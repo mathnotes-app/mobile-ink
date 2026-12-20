@@ -938,31 +938,23 @@ class MobileInkCanvasView: MTKView {
         selectionToolbar.addArrangedSubview(divider)
     }
 
+    /// Selection bounds in this view's own coordinates, for laying out its
+    /// subviews such as the selection toolbar.
     private func selectionBoundsInView(engine: OpaquePointer) -> CGRect? {
+        selectionBoundsInTouchSpace(engine: engine).map {
+            MobileInkSelectionGeometry.viewRect($0, frameOrigin: frame.origin)
+        }
+    }
+
+    /// Selection bounds in the space touches are read in. Hit tests against
+    /// touch locations must use this rect (see MobileInkSelectionGeometry).
+    private func selectionBoundsInTouchSpace(engine: OpaquePointer) -> CGRect? {
         guard getSelectionCount(engine) > 0 else {
             return nil
         }
-
         var bounds: [Float] = [0, 0, 0, 0]
         getSelectionBounds(engine, &bounds)
-        let rect = CGRect(
-            x: CGFloat(bounds[0]) / scaleX - frame.minX,
-            y: CGFloat(bounds[1]) / scaleY - frame.minY,
-            width: CGFloat(bounds[2] - bounds[0]) / scaleX,
-            height: CGFloat(bounds[3] - bounds[1]) / scaleY
-        )
-
-        // CGRect.width reports the standardized (absolute) width, so a rect
-        // built from inverted or overflowing bounds can pass a `> 0` check
-        // while its origin and midpoints are infinite or NaN. Setting such a
-        // frame raises CALayerInvalidGeometry and terminates the app.
-        guard rect.width > 0, rect.height > 0,
-              rect.minX.isFinite, rect.minY.isFinite,
-              rect.maxX.isFinite, rect.maxY.isFinite else {
-            return nil
-        }
-
-        return rect
+        return MobileInkSelectionGeometry.touchSpaceRect(bounds: bounds, scaleX: scaleX, scaleY: scaleY)
     }
 
     /// Hosts that draw their own selection actions hide the built-in toolbar.
@@ -1014,14 +1006,14 @@ class MobileInkCanvasView: MTKView {
     }
 
     private func selectionBoundsContain(_ location: CGPoint, engine: OpaquePointer, padding: CGFloat) -> Bool {
-        guard let selectionRect = selectionBoundsInView(engine: engine) else {
+        guard let selectionRect = selectionBoundsInTouchSpace(engine: engine) else {
             return false
         }
-        return selectionRect.insetBy(dx: -padding, dy: -padding).contains(location)
+        return MobileInkSelectionGeometry.contains(selectionRect, location, padding: padding)
     }
 
     private func selectionHandleHitTest(_ location: CGPoint, engine: OpaquePointer) -> Int32? {
-        guard let selectionRect = selectionBoundsInView(engine: engine) else {
+        guard let selectionRect = selectionBoundsInTouchSpace(engine: engine) else {
             return nil
         }
         let minX = selectionRect.minX
@@ -1147,7 +1139,7 @@ class MobileInkCanvasView: MTKView {
             cancelHoldToShapePreview()
             isHoldToShapeStrokeActive = false
             // Check if we're tapping inside an existing selection
-            let tappedInsideSelection = selectionBoundsInView(engine: engine)?.contains(location) ?? false
+            let tappedInsideSelection = selectionBoundsContain(location, engine: engine, padding: 0)
 
             if tappedInsideSelection {
                 // Start moving the existing selection

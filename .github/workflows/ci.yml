@@ -51,6 +51,8 @@ jobs:
 
       - name: Test nonblocking drawable acquisition
         run: npm run test:native:frame-acquisition-smoke
+      - name: Hit-test selections in touch coordinates
+        run: npm run test:native:selection-geometry-smoke
       - name: Check display-only ink and image contrast
         run: npm run test:native:display-appearance-smoke
 
