@@ -5,7 +5,7 @@ import type {
   NativeInkBenchmarkResult,
   NativeInkRenderBackend,
 } from "../benchmark";
-import type { InkSmoothingLevel, NativeSelectionBounds } from "../types";
+import type { InkSmoothingLevel, NativeSelectionBounds, NativeSelectionImage, NativeSelectionImageOptions } from "../types";
 
 export interface NativeInkCanvasProps {
   style?: ViewStyle;
@@ -37,6 +37,8 @@ export interface NativeInkCanvasProps {
   onZoomPreparationReady?: (event: NativeSyntheticEvent<{ json: string }>) => void;
   /** iOS only: Controls whether fingers or only Apple Pencil can draw */
   drawingPolicy?: "default" | "anyinput" | "pencilonly";
+  /** iOS only: hide the built-in Copy/Paste/Delete bar so the host can draw its own. */
+  selectionToolbarHidden?: boolean;
   /** Whether holding a stroke converts it to a recognized shape. Defaults to true. */
   holdToShapeEnabled?: boolean;
   /** Live ink stabilization; defaults to "low", the historical filter. */
@@ -124,6 +126,8 @@ export interface NativeInkCanvasRef {
   presentDeferredLoad?: () => Promise<boolean>;
   getBase64PngData: (scale?: number) => Promise<string>;
   getBase64JpegData: (scale?: number, compression?: number) => Promise<string>;
+  /** The selected strokes as a PNG in authored colors, or null without a selection. */
+  getSelectionImage: (options?: NativeSelectionImageOptions) => Promise<NativeSelectionImage | null>;
   performCopy: () => void;
   performPaste: () => void;
   performDelete: () => void;

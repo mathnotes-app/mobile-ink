@@ -9,6 +9,9 @@ All additions are opt-in; defaults behave exactly as in 0.3.17.
 - Add a chisel highlighter tip: set `tip: 'chisel'` in the canvas `toolState` (or call `setTool` with `nativeToolType('highlighter', 'chisel')`). The shared C++ engine draws a fixed-angle flat nib with square ends through the one centerline path used by live drawing, tiles, previews, raster export and the iOS vector PDF writer, on iOS and Android. Strokes record the nib through their tool type (`highlighter-chisel`) in the existing v4 format, so round strokes and older notebooks are unchanged, and older engines still open the notebook.
 - Exports `nativeToolType`, `isInkHighlighterTip`, `INK_HIGHLIGHTER_TIPS`, `CHISEL_HIGHLIGHTER_TOOL_TYPE` and `InkHighlighterTip`.
 - Add regression coverage that a lasso move across a page seam reassigns the strokes to the destination page in one undoable step, and that a lasso delete undoes and redoes.
+- Add `getSelectionImage()` to `ContinuousDocumentCanvas` and `NativeInkCanvas` on iOS and Android: a PNG of only the selected strokes, in authored colors and over a transparent or paper background, with its document rect. Rendered by the shared `SkiaDrawingEngine::renderSelectionPng`, which keeps per-stroke eraser clipping and caps images at 4096 px.
+- Add `copySelection()`, `pasteSelection()` and `deleteSelection()` to the `ContinuousDocumentCanvas` ref, `nativeSelectionToolbarHidden` to hide the built-in iOS selection bar, so hosts can draw their own selection actions from `onSelectionChange`.
+- Add `persistentOverlay` to `ContinuousDocumentCanvas`: non-interactive content above the ink that stays visible while `annotationsHidden` is on.
 
 ## [0.3.17] - 2026-12-18
 

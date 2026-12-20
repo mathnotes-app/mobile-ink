@@ -1,5 +1,6 @@
 import { captureDocument, loadDocument } from './native-ink-canvas/documentBridge';
 import { trimIfNeeded } from './utils/trimIfNeeded';
+import { requestSelectionImage } from './native-ink-canvas/selectionImage';
 import React, {
   useRef,
   useImperativeHandle,
@@ -30,6 +31,7 @@ import {
   supportsRenderBackendProp,
   supportsInkDisplayAppearance,
   supportsHoldToShapeProp,
+  supportsSelectionToolbarHiddenProp,
   supportsSmoothingLevelProp,
   supportsViewportMotionProp,
 } from "./native-ink-canvas/nativeModules";
@@ -509,6 +511,11 @@ export const NativeInkCanvas = forwardRef<
       });
     },
 
+    getSelectionImage: (options = {}) => {
+      const node = findNodeHandle(nativeRef.current);
+      return node ? requestSelectionImage(node, options) : Promise.reject(new Error('View not found'));
+    },
+
     performCopy: () => {
       const node = findNodeHandle(nativeRef.current);
       if (node) {
@@ -636,6 +643,8 @@ export const NativeInkCanvas = forwardRef<
     renderSuspended: props.renderSuspended,
     drawingPolicy: props.drawingPolicy,
     ...(supportsHoldToShapeProp ? { holdToShapeEnabled: props.holdToShapeEnabled ?? true } : {}),
+    ...(supportsSelectionToolbarHiddenProp && props.selectionToolbarHidden !== undefined
+      ? { selectionToolbarHidden: props.selectionToolbarHidden } : {}),
     ...(supportsSmoothingLevelProp ? { smoothingLevel: props.smoothingLevel ?? 'low' } : {}),
     ...(supportsViewportMotionProp ? { viewportMotionActive: props.viewportMotionActive ?? false } : {}),
     continuousDocument: props.continuousDocument ?? false,

@@ -39,7 +39,7 @@ High-level continuous notebook component.
 - `onDrawingChange(pageId)`: called when a page becomes dirty.
 - `onCurrentPageChange(pageIndex)`: called when the settled/current page changes. In horizontal paging it reports the shown page after every page turn.
 - `onPagesChange(pages)`: called when page growth or trimming changes the page array.
-- `onSelectionChange(pageId, count, bounds)`: native selection event by page.
+- `onSelectionChange(pageId, count, bounds)`: native selection event by page, with page-relative bounds in document points on both platforms (`null` and a count of 0 when the selection clears). Hosts that draw their own selection actions (`nativeSelectionToolbarHidden`) place them from these bounds.
 - `onMotionStateChange(isMoving)`: viewport gesture/momentum state.
 - `onPencilDoubleTap(event)`: Apple Pencil double-tap callback on iOS.
 
@@ -66,6 +66,15 @@ type InfiniteInkCanvasRef = {
 `scrollToPage` turns to the page with the swipe animation in horizontal paging. `zoomTo` clamps to `minScale`/`maxScale`, keeps the content at the viewport center in place, and is animated by default; use it for preset zoom levels.
 
 `ContinuousDocumentCanvas` accepts the same props and ref methods.
+
+### Host-owned selection actions
+
+These `ContinuousDocumentCanvas` additions are opt-in; without them the canvas behaves as before.
+
+- `nativeSelectionToolbarHidden`: hides the built-in iOS Copy/Paste/Delete bar so the host can draw its own (Android has no built-in bar).
+- `persistentOverlay`: non-interactive React content above the ink, in document coordinates, that stays visible while `annotationsHidden` is on (for example search highlights over PDF text).
+- `copySelection()`, `pasteSelection()`, `deleteSelection()`: the built-in bar's actions. Copy uses the engine clipboard, which only `pasteSelection` reads.
+- `getSelectionImage({ scale?, padding?, background? })`: renders only the selected strokes, in authored colors (never the dark-paper presentation), to `{ uri, x, y, width, height }`: a `data:image/png;base64` URI and the rect it covers in document points (y from the top of the first page). `scale` is output pixels per point (default `2`, at most `8`; images are capped at 4096 px per side), `padding` adds points of margin, and `background` is `"transparent"` (default) or `"#RRGGBB"`. Resolves `null` without a selection.
 
 `addPage()` moves to the existing trailing blank page. It does not create arbitrary blank pages, because the continuous notebook invariant is exactly one blank page after the last content page.
 

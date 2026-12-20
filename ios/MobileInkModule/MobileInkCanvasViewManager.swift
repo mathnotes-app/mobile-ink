@@ -32,6 +32,9 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
   @objc var holdToShapeEnabled: Bool = true {
     didSet { drawingView?.holdToShapeEnabled = holdToShapeEnabled }
   }
+  @objc var selectionToolbarHidden: Bool = false {
+    didSet { drawingView?.selectionToolbarHidden = selectionToolbarHidden }
+  }
   @objc var smoothingLevel: NSString = "low" {
     didSet { drawingView?.smoothingLevel = smoothingLevel as String }
   }
@@ -163,6 +166,7 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
   func setDrawingView(_ view: MobileInkCanvasView) {
     self.drawingView = view
     view.holdToShapeEnabled = holdToShapeEnabled
+    view.selectionToolbarHidden = selectionToolbarHidden
     view.smoothingLevel = smoothingLevel as String
     view.viewportMotionActive = viewportMotionActive
     view.onImageLayersError = onImageLayersError
@@ -438,6 +442,17 @@ class MobileInkCanvasViewManager: RCTViewManager {
          let view = self.findDrawingView(container) {
         view.performPaste()
       }
+    }
+  }
+
+  @objc func getSelectionImage(_ node: NSNumber, outputScale: CGFloat, padding: CGFloat, background: String,
+                               callback: @escaping RCTResponseSenderBlock) {
+    DispatchQueue.main.async {
+      guard let container = self.bridge.uiManager.view(forReactTag: node),
+            let view = self.findDrawingView(container) else {
+        callback([["error": "Ink canvas is unavailable"]]); return
+      }
+      callback([view.selectionImage(outputScale: outputScale, padding: padding, background: background)])
     }
   }
 

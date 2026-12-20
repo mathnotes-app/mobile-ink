@@ -7,6 +7,10 @@ const mockCapture = jest.fn(async (_count: number, _height: number) => ['first',
 const mockClear = jest.fn();
 const mockRecordExternal = jest.fn(async () => true);
 const mockSetTool = jest.fn();
+const mockCopy = jest.fn();
+const mockPaste = jest.fn();
+const mockDelete = jest.fn();
+const mockSelectionImage = jest.fn(async (_options?: unknown) => ({ uri: 'data:image/png;base64,AA==', x: 1, y: 2, width: 3, height: 4 }));
 let mockProps: any;
 let mockViewportProps: any;
 const mockViewportApi = {
@@ -30,7 +34,8 @@ jest.mock('../../NativeInkCanvas', () => ({
   NativeInkCanvas: require('react').forwardRef((props: any, ref: any) => {
     mockProps = props;
     require('react').useImperativeHandle(ref, () => ({ loadDocument: mockLoad, captureDocument: mockCapture,
-      setTool: mockSetTool, clearDocumentPage: mockClear, recordExternalEdit: mockRecordExternal }));
+      setTool: mockSetTool, clearDocumentPage: mockClear, recordExternalEdit: mockRecordExternal,
+      performCopy: mockCopy, performPaste: mockPaste, performDelete: mockDelete, getSelectionImage: mockSelectionImage }));
     require('react').useEffect(() => { props.onCanvasReady(); }, [props.onCanvasReady]);
     return null;
   }),
@@ -436,4 +441,42 @@ it('sends the chisel highlighter tip to the native engine as its own tool type',
   await act(async () => {});
   expect(mockSetTool).toHaveBeenLastCalledWith('pen', 12, '#ffeb3b', 'pixel');
   tree.unmount();
+});
+
+describe('host-owned selection actions and persistent overlays', () => {
+  const tool = { toolType: 'pen' as const, width: 2, color: '#000000', eraserMode: 'pixel' as const };
+  async function mount(extra: Record<string, unknown> = {}) {
+    const ref = React.createRef<ContinuousDocumentCanvasRef>();
+    const tree = render(<ContinuousDocumentCanvas ref={ref} initialData={data} pageHeight={1000} toolState={tool} {...extra} />);
+    await act(async () => {});
+    return { ref, tree };
+  }
+
+  it('reports the lasso selection on its page and forwards host selection actions', async () => {
+    const onSelectionChange = jest.fn();
+    const { ref, tree } = await mount({ onSelectionChange, nativeSelectionToolbarHidden: true });
+    expect(mockProps.selectionToolbarHidden).toBe(true);
+    act(() => mockProps.onSelectionChange({ nativeEvent: { count: 2, bounds: { x: 10, y: 1200, width: 30, height: 40 } } }));
+    expect(onSelectionChange).toHaveBeenLastCalledWith(data.pages[1].id, 2, { x: 10, y: 200, width: 30, height: 40 });
+    act(() => mockProps.onSelectionChange({ nativeEvent: { count: 0, bounds: null } }));
+    expect(onSelectionChange).toHaveBeenLastCalledWith(expect.any(String), 0, null);
+    ref.current!.copySelection();
+    ref.current!.pasteSelection();
+    ref.current!.deleteSelection();
+    expect([mockCopy, mockPaste, mockDelete].map(mock => mock.mock.calls.length)).toEqual([1, 1, 1]);
+    await expect(ref.current!.getSelectionImage({ scale: 3, background: '#FFFFFF' }))
+      .resolves.toEqual({ uri: 'data:image/png;base64,AA==', x: 1, y: 2, width: 3, height: 4 });
+    expect(mockSelectionImage).toHaveBeenCalledWith({ scale: 3, background: '#FFFFFF' });
+    tree.unmount();
+  });
+
+  it('keeps the persistent overlay visible while annotations are hidden', async () => {
+    const { tree } = await mount({ annotationsHidden: true, persistentOverlay: <></> });
+    expect(tree.getByTestId('continuous-document-persistent-overlay').props.pointerEvents).toBe('none');
+    expect(require('react-native').StyleSheet.flatten(
+      tree.getByTestId('continuous-document-persistent-overlay').props.style).opacity).toBeUndefined();
+    tree.rerender(<ContinuousDocumentCanvas initialData={data} pageHeight={1000} toolState={tool} />);
+    expect(tree.queryByTestId('continuous-document-persistent-overlay')).toBeNull();
+    tree.unmount();
+  });
 });

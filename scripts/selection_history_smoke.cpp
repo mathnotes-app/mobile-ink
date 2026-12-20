@@ -8,7 +8,9 @@
 // and could delete a stroke the user never selected. These assertions drive
 // the shared C++ engine directly (raster surfaces, no GPU context).
 
+#include <algorithm>
 #include <iostream>
+#include <vector>
 
 #include "../cpp/ContinuousDocumentPages.h"
 #include "../cpp/SkiaDrawingEngine.h"
@@ -225,6 +227,37 @@ void cancelledLassoAllowsOverlayHistory() {
   engine.touchEnded();
 }
 
+bool isPng(const std::vector<uint8_t>& bytes) {
+  static const uint8_t signature[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+  return bytes.size() > 8 && std::equal(signature, signature + 8, bytes.begin());
+}
+
+void selectionImageRendersOnlyTheSelection() {
+  SkiaDrawingEngine engine(820, 1061);
+  float bounds[4] = {0, 0, 0, 0};
+  drawStroke(engine, 200.0f);
+  check(engine.renderSelectionPng(2.0f, 8.0f, 0xFFFFFFFF, bounds).empty(), "no selection yields no image");
+
+  drawStroke(engine, 600.0f);
+  lasso(engine, 50.0f, 150.0f, 400.0f, 250.0f);
+  check(engine.getSelectionCount() == 1, "lasso selects one stroke");
+  const auto white = engine.renderSelectionPng(2.0f, 8.0f, 0xFFFFFFFF, bounds);
+  check(isPng(white), "selection image is a PNG");
+  check(bounds[0] <= 100.0f && bounds[2] >= 300.0f, "image bounds span the selected stroke horizontally");
+  check(bounds[1] <= 194.0f && bounds[3] >= 206.0f && bounds[3] < 600.0f,
+        "image bounds cover the selected stroke and exclude the unselected one");
+
+  const auto clear = engine.renderSelectionPng(2.0f, 8.0f, 0x00000000, bounds);
+  check(isPng(clear) && clear != white, "a transparent background differs from paper");
+
+  engine.setInkDisplayTransform(true, false);
+  const auto darkDisplay = engine.renderSelectionPng(2.0f, 8.0f, 0xFFFFFFFF, bounds);
+  check(darkDisplay == white, "dark paper presentation never changes copied colors");
+  check(engine.getSelectionCount() == 1, "rendering keeps the selection");
+
+  check(engine.renderSelectionPng(0.0f, 8.0f, 0xFFFFFFFF, bounds).empty(), "an invalid scale is rejected");
+}
+
 }  // namespace
 
 // A continuous document is one engine; pages are partitions by each stroke's
@@ -285,6 +318,7 @@ int main() {
   externalEditsShareInkHistory();
   externalHistoryIsBoundedAndRejectsInvalidCommits();
   cancelledLassoAllowsOverlayHistory();
+  selectionImageRendersOnlyTheSelection();
 
   if (g_failures == 0) {
     std::cout << "Selection history smoke tests passed" << std::endl;

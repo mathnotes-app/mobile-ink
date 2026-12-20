@@ -226,6 +226,26 @@ class MobileInkModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun getSelectionImage(viewTag: Int, outputScale: Double, padding: Double, background: String, promise: Promise) {
+        val backgroundArgb = SelectionImageResult.parseBackground(background)
+        if (backgroundArgb == null) {
+            promise.resolve(SelectionImageResult.Failed("Invalid selection image background").toWritableMap())
+            return
+        }
+        reactContext.runOnUiQueueThread {
+            try {
+                val view = findDrawingView(viewTag)
+                val result = view?.getSelectionImage(outputScale.toFloat(), padding.toFloat(), backgroundArgb)
+                    ?: SelectionImageResult.Failed("Ink canvas is unavailable")
+                promise.resolve(result.toWritableMap())
+            } catch (e: Exception) {
+                android.util.Log.e("MobileInkModule", "getSelectionImage failed", e)
+                promise.resolve(SelectionImageResult.Failed(e.message ?: "Selection image failed").toWritableMap())
+            }
+        }
+    }
+
+    @ReactMethod
     fun getBase64PngData(viewTag: Int, scale: Double, promise: Promise) {
         reactContext.runOnUiQueueThread {
             try {

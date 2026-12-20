@@ -85,6 +85,8 @@ export type {
   NativeInkPencilDoubleTapEvent,
   NativeInkSelectionChangeEvent,
   NativeSelectionBounds,
+  NativeSelectionImage,
+  NativeSelectionImageOptions,
   NotebookPage,
   SerializedNotebookData,
   TextBox,
