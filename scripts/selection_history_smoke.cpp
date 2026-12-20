@@ -28,8 +28,7 @@ void check(bool condition, const char* message) {
   }
 }
 
-// A slightly wavy horizontal stroke, like real pen input (a perfectly flat
-// stroke has empty bounds and is skipped by lasso rejection).
+// A slightly wavy horizontal stroke, like real pen input.
 void drawStroke(SkiaDrawingEngine& engine, float y) {
   engine.setTool("pen");
   engine.touchBegan(100.0f, y, 1.0f);
@@ -306,7 +305,52 @@ void lassoDeleteIsUndoable() {
   check(!strokeAt(engine, 200.0f), "redo deletes the lasso selection again");
 }
 
+void segment(SkiaDrawingEngine& engine, const char* tool, float x0, float y0, float x1, float y1) {
+  engine.setTool(tool);
+  engine.touchBegan(x0, y0, 1.0f);
+  for (int step = 1; step <= 40; ++step) {
+    const float t = step / 40.0f;
+    engine.touchMoved(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 1.0f);
+  }
+  engine.touchEnded(0);
+}
+
+// A straight lasso swipe has zero-height (or zero-width) bounds, and so does
+// a perfectly flat stroke. The lasso must still select what it crosses.
+void straightLassoSelectsWhatItCrosses() {
+  {
+    SkiaDrawingEngine engine(820, 1061);
+    segment(engine, "pen", 300.0f, 200.0f, 360.0f, 280.0f);
+    segment(engine, "select", 250.0f, 240.0f, 410.0f, 240.0f);
+    check(engine.getSelectionCount() == 1, "a horizontal lasso selects the diagonal stroke it crosses");
+    engine.clearSelection();
+    segment(engine, "select", 330.0f, 150.0f, 330.0f, 330.0f);
+    check(engine.getSelectionCount() == 1, "a vertical lasso selects the diagonal stroke it crosses");
+    engine.clearSelection();
+    segment(engine, "select", 250.0f, 330.0f, 410.0f, 330.0f);
+    check(engine.getSelectionCount() == 0, "a straight lasso 50 px clear of the stroke selects nothing");
+  }
+  {
+    SkiaDrawingEngine engine(820, 1061);
+    segment(engine, "pen", 200.0f, 400.0f, 500.0f, 400.0f);
+    segment(engine, "select", 350.0f, 300.0f, 350.0f, 500.0f);
+    check(engine.getSelectionCount() == 1, "a straight lasso selects a perfectly flat stroke it crosses");
+  }
+  {
+    SkiaDrawingEngine engine(820, 1061);
+    engine.setToolWithParams("highlighter", 40.0f, 0x80FFD60A, "pixel");
+    engine.touchBegan(200.0f, 400.0f, 1.0f);
+    for (int step = 1; step <= 40; ++step) engine.touchMoved(200.0f + step * 7.5f, 400.0f, 1.0f);
+    engine.touchEnded(0);
+    // 30 px from the centerline: outside the 15 px tolerance alone, inside
+    // it once half the highlighter's width counts.
+    segment(engine, "select", 150.0f, 430.0f, 550.0f, 430.0f);
+    check(engine.getSelectionCount() == 1, "a lasso crossing the edge of a wide highlighter selects it");
+  }
+}
+
 int main() {
+  straightLassoSelectsWhatItCrosses();
   lassoMoveAcrossPageSeamTransfersOwnership();
   lassoDeleteIsUndoable();
   undoThenDeleteDoesNotCrash();
