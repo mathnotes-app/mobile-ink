@@ -15,6 +15,25 @@ SkColor selectionChromeBlue(uint8_t alpha, bool inkChannelsSwapped) {
                               : SkColorSetARGB(alpha, 255, 122, 0);
 }
 
+constexpr float kLassoCrossingTolerance = 15.0f;
+
+float maxHalfWidth(const std::vector<Point>& points) {
+    float half = 0.0f;
+    for (const auto& point : points) {
+        if (std::isfinite(point.calculatedWidth)) half = std::max(half, point.calculatedWidth * 0.5f);
+    }
+    return half;
+}
+
+// Inclusive overlap that also holds for zero-width or zero-height rects. A
+// straight horizontal or vertical lasso, or a perfectly flat stroke, has
+// empty bounds, and SkRect::intersects treats empty rects as overlapping
+// nothing.
+bool boundsOverlapInclusive(const SkRect& a, const SkRect& b) {
+    return a.fLeft <= b.fRight && b.fLeft <= a.fRight &&
+           a.fTop <= b.fBottom && b.fTop <= a.fBottom;
+}
+
 }  // namespace
 
 // Helper: Check if a point is within any eraser circle for a stroke
@@ -393,8 +412,10 @@ bool DrawingSelection::isPointNearStroke(
     if (stroke.points.empty()) return false;
 
     // First check bounding box for quick rejection
+    // The segment test below also accepts half the stroke width.
     SkRect bounds = calculateStrokeBounds(stroke.points);
-    bounds.outset(tolerance, tolerance);
+    const float reach = tolerance + maxHalfWidth(stroke.points);
+    bounds.outset(reach, reach);
 
     if (!bounds.contains(x, y)) {
         return false;
@@ -618,10 +639,12 @@ void DrawingSelection::lassoEnd(
         const Stroke& stroke = strokes[i];
         if (stroke.points.empty()) continue;
 
-        SkRect strokeBounds = calculateStrokeBounds(stroke.points);
-
-        // Quick rejection: skip if bounds don't overlap at all
-        if (!strokeBounds.intersects(lassoBounds)) continue;
+        // Quick rejection: skip strokes the lasso can neither enclose nor
+        // pass within crossing distance of, including the stroke's width.
+        SkRect strokeReach = calculateStrokeBounds(stroke.points);
+        const float reach = kLassoCrossingTolerance + maxHalfWidth(stroke.points);
+        strokeReach.outset(reach, reach);
+        if (!boundsOverlapInclusive(strokeReach, lassoBounds)) continue;
 
         bool shouldSelect = false;
 
@@ -644,7 +667,7 @@ void DrawingSelection::lassoEnd(
             // This handles the case where lasso crosses through a stroke
             // without containing any sample points
             for (const auto& lassoPt : lassoPoints_) {
-                if (isPointNearStroke(lassoPt.x, lassoPt.y, stroke, 15.0f)) {
+                if (isPointNearStroke(lassoPt.x, lassoPt.y, stroke, kLassoCrossingTolerance)) {
                     shouldSelect = true;
                     break;
                 }
