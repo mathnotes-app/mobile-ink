@@ -38,4 +38,29 @@ enum MobileInkSelectionGeometry {
   static func contains(_ rect: CGRect, _ location: CGPoint, padding: CGFloat) -> Bool {
     rect.insetBy(dx: -padding, dy: -padding).contains(location)
   }
+
+  /// The resize handle within `hitRadius` of `location`, numbered row by row
+  /// from the top-left corner (0) to the bottom-right corner (7), with the
+  /// edge midpoints between; nil when no handle is that close.
+  static func handleIndex(_ rect: CGRect, _ location: CGPoint, hitRadius: CGFloat) -> Int32? {
+    let handles: [(Int32, CGPoint)] = [
+      (0, CGPoint(x: rect.minX, y: rect.minY)),
+      (1, CGPoint(x: rect.midX, y: rect.minY)),
+      (2, CGPoint(x: rect.maxX, y: rect.minY)),
+      (3, CGPoint(x: rect.minX, y: rect.midY)),
+      (4, CGPoint(x: rect.maxX, y: rect.midY)),
+      (5, CGPoint(x: rect.minX, y: rect.maxY)),
+      (6, CGPoint(x: rect.midX, y: rect.maxY)),
+      (7, CGPoint(x: rect.maxX, y: rect.maxY)),
+    ]
+    let radiusSquared = hitRadius * hitRadius
+    for (index, point) in handles {
+      let dx = location.x - point.x
+      let dy = location.y - point.y
+      if dx * dx + dy * dy <= radiusSquared {
+        return index
+      }
+    }
+    return nil
+  }
 }

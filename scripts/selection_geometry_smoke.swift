@@ -29,6 +29,14 @@ struct SelectionGeometrySmoke {
     precondition(!viewRect.contains(pressInsideSelection),
                  "The view-local rect must not be used for document-space touches")
 
+    // Handles are hit in touch space too: deep in a scrolled document the
+    // bottom-right corner is at the selection's document position.
+    precondition(MobileInkSelectionGeometry.handleIndex(touchRect, CGPoint(x: 445, y: 1563), hitRadius: 28) == 7)
+    precondition(MobileInkSelectionGeometry.handleIndex(touchRect, CGPoint(x: 380, y: 1478), hitRadius: 28) == 0)
+    precondition(MobileInkSelectionGeometry.handleIndex(touchRect, CGPoint(x: 410, y: 1558), hitRadius: 28) == 6)
+    precondition(MobileInkSelectionGeometry.handleIndex(viewRect, CGPoint(x: 445, y: 1563), hitRadius: 28) == nil,
+                 "The view-local rect must not be used for handle hits either")
+    precondition(MobileInkSelectionGeometry.handleIndex(touchRect, CGPoint(x: 410, y: 1700), hitRadius: 28) == nil)
     precondition(MobileInkSelectionGeometry.touchSpaceRect(bounds: [10, 10, 5, 20], scaleX: scale, scaleY: scale) == nil)
     precondition(MobileInkSelectionGeometry.touchSpaceRect(bounds: [0, 0, .infinity, 20], scaleX: scale, scaleY: scale) == nil)
     precondition(MobileInkSelectionGeometry.touchSpaceRect(bounds: [0, 0, .nan, 20], scaleX: scale, scaleY: scale) == nil)
