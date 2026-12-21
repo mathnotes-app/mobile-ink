@@ -71,6 +71,9 @@ jobs:
       - name: Run selection history regression test
         run: npm run test:native:selection-smoke
 
+      - name: Run selection confinement regression test
+        run: npm run test:native:selection-confinement-smoke
+
       - name: Run chisel highlighter rendering test
         run: npm run test:native:chisel-smoke
 

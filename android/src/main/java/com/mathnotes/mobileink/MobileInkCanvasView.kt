@@ -69,6 +69,30 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
             android.util.Log.w("MobileInkCanvasView", "Ignoring unknown smoothingLevel '$level'")
         }
     }
+    /** "none" (default), "canvas" or "page"; see cpp/SelectionConfinement.h. */
+    var selectionConfinement: String = "none"
+        set(value) {
+            field = value
+            queueEvent { if (drawingEngine != 0L) applySelectionConfinement() }
+        }
+    /** Equal pages splitting the canvas height in "page" confinement. */
+    var selectionConfinementPageCount: Int = 1
+        set(value) {
+            field = value
+            queueEvent { if (drawingEngine != 0L) applySelectionConfinement() }
+        }
+    private fun applySelectionConfinement() {
+        val mode = when (selectionConfinement) {
+            "none" -> 0
+            "canvas" -> 1
+            "page" -> 2
+            else -> {
+                android.util.Log.w("MobileInkCanvasView", "Ignoring unknown selectionConfinement '$selectionConfinement'")
+                0
+            }
+        }
+        setSelectionConfinementNative(drawingEngine, mode, selectionConfinementPageCount.coerceAtLeast(1))
+    }
     private var currentEraserMode: String = "pixel"
     private var currentStrokeWidth: Float = 3f
     private var currentStrokeColor: Int = android.graphics.Color.BLACK
@@ -473,6 +497,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         if (drawingEngine != 0L) {
             setHoldToShapeEnabledNative(drawingEngine, holdToShapeEnabled)
             applySmoothingLevel(smoothingLevel)
+            applySelectionConfinement()
         }
         engineWidth = width
         engineHeight = height
@@ -1625,6 +1650,7 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     private external fun touchEnded(engine: Long, timestamp: Long)
     private external fun updateHoldShapePreview(engine: Long, timestamp: Long): Boolean
     private external fun setHoldToShapeEnabledNative(engine: Long, enabled: Boolean)
+    private external fun setSelectionConfinementNative(engine: Long, mode: Int, pageCount: Int)
     private external fun setSmoothingLevelNative(engine: Long, level: String): Boolean
 
     // Canvas operations

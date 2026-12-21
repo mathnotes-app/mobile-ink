@@ -33,6 +33,7 @@ import {
   supportsHoldToShapeProp,
   supportsSelectionToolbarHiddenProp,
   supportsSmoothingLevelProp,
+  supportsSelectionConfinementProp,
   supportsViewportMotionProp,
 } from "./native-ink-canvas/nativeModules";
 import type {
@@ -646,6 +647,8 @@ export const NativeInkCanvas = forwardRef<
     ...(supportsSelectionToolbarHiddenProp && props.selectionToolbarHidden !== undefined
       ? { selectionToolbarHidden: props.selectionToolbarHidden } : {}),
     ...(supportsSmoothingLevelProp ? { smoothingLevel: props.smoothingLevel ?? 'low' } : {}),
+    ...(supportsSelectionConfinementProp ? { selectionConfinement: props.selectionConfinement ?? 'none',
+      selectionConfinementPageCount: props.selectionConfinementPageCount ?? 1 } : {}),
     ...(supportsViewportMotionProp ? { viewportMotionActive: props.viewportMotionActive ?? false } : {}),
     continuousDocument: props.continuousDocument ?? false,
     renderScale: props.renderScale ?? 1,

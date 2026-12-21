@@ -7,6 +7,8 @@ import type {
 } from "../benchmark";
 import type { InkSmoothingLevel, NativeSelectionBounds, NativeSelectionImage, NativeSelectionImageOptions } from "../types";
 
+export type NativeSelectionConfinement = "none" | "canvas" | "page";
+
 export interface NativeInkCanvasProps {
   style?: ViewStyle;
   onDrawingChange?: (event?: NativeSyntheticEvent<{ historyAction?: "undo" | "redo"; externalEdit?: { payload: string }; completedStrokeTool?: string }>) => void;
@@ -43,6 +45,14 @@ export interface NativeInkCanvasProps {
   holdToShapeEnabled?: boolean;
   /** Live ink stabilization; defaults to "low", the historical filter. */
   smoothingLevel?: InkSmoothingLevel;
+  /**
+   * Where a moved or resized lasso selection may go: "none" (default) leaves
+   * it unconfined, "canvas" keeps it on the canvas, and "page" keeps it on the
+   * page it started on, with selectionConfinementPageCount equal pages
+   * splitting the canvas height.
+   */
+  selectionConfinement?: NativeSelectionConfinement;
+  selectionConfinementPageCount?: number;
   /** Reuse cached ink at an approximate resolution while the viewport moves. */
   viewportMotionActive?: boolean;
   /** iOS only: Fired when Apple Pencil barrel is double-tapped (2nd gen+) */
