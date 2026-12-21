@@ -44,6 +44,9 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
   @objc var selectionConfinementPageCount: NSInteger = 1 {
     didSet { drawingView?.selectionConfinementPageCount = selectionConfinementPageCount }
   }
+  @objc var selectionConfinementPage: NSInteger = -1 {
+    didSet { drawingView?.selectionConfinementPage = selectionConfinementPage }
+  }
   @objc var viewportMotionActive: Bool = false {
     didSet { drawingView?.viewportMotionActive = viewportMotionActive }
   }
@@ -176,6 +179,7 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
     view.smoothingLevel = smoothingLevel as String
     view.selectionConfinement = selectionConfinement as String
     view.selectionConfinementPageCount = selectionConfinementPageCount
+    view.selectionConfinementPage = selectionConfinementPage
     view.viewportMotionActive = viewportMotionActive
     view.onImageLayersError = onImageLayersError
     view.onImageLayersReady = onImageLayersReady

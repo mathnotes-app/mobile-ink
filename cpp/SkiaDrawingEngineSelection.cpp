@@ -176,7 +176,11 @@ void SkiaDrawingEngine::pasteSelection(float offsetX, float offsetY) {
     auto commit = [this](StrokeDelta&& d) { commitDelta(std::move(d)); };
     auto copies = copiedStrokes_;
     for (auto& stroke : copies) stroke.layerOrder = reserveLayerOrder();
-    selection_->pasteSelection(strokes_, copies, offsetX, offsetY, commit);
+    const PastePlacement placement = confinedPastePlacement(selectionConfinement_, selectionConfinementPageCount_,
+        selectionPastePage_, static_cast<float>(width_), static_cast<float>(height_), inkPointBounds(copies),
+        offsetX, offsetY);
+    scaleStrokeCopies(copies, placement);
+    selection_->pasteSelection(strokes_, copies, placement.dx, placement.dy, commit);
     markStrokeCachesDirty();
 }
 
@@ -197,11 +201,12 @@ void SkiaDrawingEngine::moveSelection(float dx, float dy) {
     selectionOffsetY_ = std::clamp(selectionRawOffsetY_, selectionOffsetRange_.minDy, selectionOffsetRange_.maxDy);
 }
 
-void SkiaDrawingEngine::setSelectionConfinement(SelectionConfinement mode, int pageCount) {
+void SkiaDrawingEngine::setSelectionConfinement(SelectionConfinement mode, int pageCount, int pastePage) {
     std::lock_guard<std::recursive_mutex> lock(stateMutex_);
 
     selectionConfinement_ = mode;
     selectionConfinementPageCount_ = std::max(1, pageCount);
+    selectionPastePage_ = pastePage;
 }
 
 void SkiaDrawingEngine::finalizeMove() {

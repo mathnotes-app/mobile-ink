@@ -480,12 +480,16 @@ describe('host-owned selection actions and persistent overlays', () => {
     tree.unmount();
   });
 });
-it('keeps moved selections on the shown page in horizontal paging and on the document otherwise', async () => {
+it('keeps moved and pasted selections on the shown page in horizontal paging and on the document otherwise', async () => {
   const tool = { toolType: 'select' as const, width: 2, color: '#000000', eraserMode: 'pixel' as const };
   const tree = render(<ContinuousDocumentCanvas initialData={data} toolState={tool} pageDirection="horizontal" />);
   await act(async () => {});
   expect(mockProps.selectionConfinement).toBe('page');
   expect(mockProps.selectionConfinementPageCount).toBe(2);
+  expect(mockProps.selectionConfinementPage).toBe(0);
+  act(() => mockViewportProps.onPageIndexChange(1));
+  expect(mockProps.selectionConfinementPage).toBe(1);
   tree.rerender(<ContinuousDocumentCanvas initialData={data} toolState={tool} pageDirection="vertical" />);
   expect(mockProps.selectionConfinement).toBe('canvas');
+  expect(mockProps.selectionConfinementPage).toBe(-1);
 });

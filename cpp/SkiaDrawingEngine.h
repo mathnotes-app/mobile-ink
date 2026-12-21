@@ -101,9 +101,11 @@ public:
     void copySelection();
     void pasteSelection(float offsetX, float offsetY);
     void moveSelection(float dx, float dy);
-    // Keeps moved and resized selections on the canvas or on their page
-    // (see SelectionConfinement). Pages split the canvas height equally.
-    void setSelectionConfinement(SelectionConfinement mode, int pageCount);
+    // Keeps moved, resized and pasted selections on the canvas or on their
+    // page (see SelectionConfinement). Pages split the canvas height equally.
+    // In Page mode pastes land on `pastePage`, the page the host shows; a
+    // negative `pastePage` uses the page the copy came from.
+    void setSelectionConfinement(SelectionConfinement mode, int pageCount, int pastePage = -1);
     void finalizeMove(); // Call when move operation completes to update history
     void beginSelectionTransform(int handleIndex);
     void updateSelectionTransform(float x, float y);
@@ -275,6 +277,7 @@ private:
     SelectionOffsetRange selectionOffsetRange_ = selectionOffsetRange(SkRect::MakeEmpty(), SkRect::MakeEmpty());
     SelectionConfinement selectionConfinement_ = SelectionConfinement::None;
     int selectionConfinementPageCount_ = 1;
+    int selectionPastePage_ = -1;
     bool isTransformingSelection_ = false;
     bool selectionTransformHasDelta_ = false;
     int selectionTransformHandleIndex_ = -1;

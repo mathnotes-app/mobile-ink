@@ -1,11 +1,12 @@
-// Regression coverage for confining moved and resized lasso selections.
+// Regression coverage for confining moved, resized and pasted lasso selections.
 //
 // In horizontal paging only one page shows; the pages above and below are
 // masked. A selection dragged past the shown page's edge used to slide under
 // the mask, and past the first or last page it left the document, where no
 // page renders, exports or can select it again. Page confinement stops it at
 // the page edge; canvas confinement still lets continuous scrolling move ink
-// across a page seam but never off the document.
+// across a page seam but never off the document. Pastes land inside the same
+// area: on the shown page in horizontal paging, on the document otherwise.
 
 #include <iostream>
 #include <utility>
@@ -129,6 +130,92 @@ void resizeHandlesStayOnThePage() {
   check(inkInside(engine, 0.0f, 0.0f, kPageWidth, kPageHeight), "a resize handle cannot pull ink off the page");
 }
 
+// A vertical line from (x, top) to (x, bottom), selected by a horizontal lasso.
+void drawAndSelectColumn(SkiaDrawingEngine& engine, float x, float top, float bottom) {
+  engine.setTool("pen");
+  engine.touchBegan(x, top, 1.0f);
+  for (int i = 1; i <= 60; ++i) engine.touchMoved(x + ((i % 2) ? 4.0f : -4.0f), top + (bottom - top) * i / 60.0f, 1.0f);
+  engine.touchEnded(0);
+  engine.setTool("select");
+  const float y = (top + bottom) / 2.0f;
+  engine.touchBegan(x - 60.0f, y, 1.0f);
+  for (int step = 1; step <= 40; ++step) engine.touchMoved(x - 60.0f + step * 3.0f, y, 1.0f);
+  engine.touchEnded(0);
+}
+
+// The pasted copy is the last stroke; true when all its points lie inside.
+bool lastStrokeInside(SkiaDrawingEngine& engine, float left, float top, float right, float bottom) {
+  const auto strokes = engine.snapshotDrawing();
+  if (strokes.empty()) return false;
+  for (const auto& point : strokes.back().points) {
+    if (point.x < left - 0.01f || point.x > right + 0.01f || point.y < top - 0.01f || point.y > bottom + 0.01f) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void pastedCopiesStayOnTheirPage() {
+  auto engine = makeDocument(2);
+  engine.setSelectionConfinement(SelectionConfinement::Page, 2);
+  drawStroke(engine, 600.0f, kPageHeight - 30.0f);
+  selectStroke(engine, 600.0f, kPageHeight - 30.0f);
+  check(engine.getSelectionCount() == 1, "the lasso selects the stroke at the page corner");
+  engine.copySelection();
+  engine.pasteSelection(50.0f, 50.0f);
+  check(engine.snapshotDrawing().size() == 2, "the paste adds one stroke");
+  check(lastStrokeInside(engine, 0.0f, 0.0f, kPageWidth, kPageHeight),
+        "a paste near the page corner stays on the page instead of sliding under the next page's mask");
+}
+
+void pastesLandOnTheShownPage() {
+  auto engine = makeDocument(3);
+  engine.setSelectionConfinement(SelectionConfinement::Page, 3, 2);
+  drawStroke(engine, 100.0f, 200.0f);
+  selectStroke(engine, 100.0f, 200.0f);
+  engine.copySelection();
+  engine.pasteSelection(50.0f, 50.0f);
+  check(lastStrokeInside(engine, 0.0f, kPageHeight * 2, kPageWidth, kPageHeight * 3),
+        "a paste after paging to page 3 lands on page 3, not under the mask on page 1");
+  check(lastStrokeInside(engine, 150.0f, kPageHeight * 2 + 180.0f, 400.0f, kPageHeight * 2 + 320.0f),
+        "the paste keeps the copy's offset spot within the page");
+}
+
+void canvasPastesStayInTheDocument() {
+  auto engine = makeDocument(2);
+  engine.setSelectionConfinement(SelectionConfinement::Canvas, 2);
+  drawStroke(engine, 600.0f, kPageHeight * 2 - 30.0f);
+  selectStroke(engine, 600.0f, kPageHeight * 2 - 30.0f);
+  engine.copySelection();
+  engine.pasteSelection(50.0f, 50.0f);
+  check(lastStrokeInside(engine, 0.0f, 0.0f, kPageWidth, kPageHeight * 2),
+        "a paste at the document's last corner stays in the document");
+}
+
+void oversizedPastesShrinkOntoThePage() {
+  auto engine = makeDocument(2);
+  drawAndSelectColumn(engine, 400.0f, 200.0f, kPageHeight * 2 - 200.0f);
+  check(engine.getSelectionCount() == 1, "the lasso selects the stroke spanning both pages");
+  engine.copySelection();
+  engine.setSelectionConfinement(SelectionConfinement::Page, 2, 1);
+  engine.pasteSelection(50.0f, 50.0f);
+  check(lastStrokeInside(engine, 0.0f, kPageHeight, kPageWidth, kPageHeight * 2),
+        "a copy taller than a page shrinks to fit the shown page");
+}
+
+void unconfinedPastesKeepTheirOffset() {
+  auto engine = makeDocument(2);
+  drawStroke(engine, 600.0f, kPageHeight * 2 - 30.0f);
+  selectStroke(engine, 600.0f, kPageHeight * 2 - 30.0f);
+  engine.copySelection();
+  engine.pasteSelection(50.0f, 50.0f);
+  const auto strokes = engine.snapshotDrawing();
+  const bool shifted = strokes.size() == 2 && strokes[1].points.size() == strokes[0].points.size() &&
+    strokes[1].points.front().x == strokes[0].points.front().x + 50.0f &&
+    strokes[1].points.front().y == strokes[0].points.front().y + 50.0f;
+  check(shifted, "without confinement a paste lands exactly at its offset");
+}
+
 void unconfinedByDefault() {
   auto engine = makeDocument(2);
   drawStroke(engine, 300.0f, 900.0f);
@@ -147,6 +234,11 @@ int main() {
   canvasConfinementCrossesSeamsButNotTheDocumentEnd();
   resizeHandlesStayOnThePage();
   unconfinedByDefault();
+  pastedCopiesStayOnTheirPage();
+  pastesLandOnTheShownPage();
+  canvasPastesStayInTheDocument();
+  oversizedPastesShrinkOntoThePage();
+  unconfinedPastesKeepTheirOffset();
 
   if (g_failures == 0) {
     std::cout << "Selection confinement smoke tests passed" << std::endl;

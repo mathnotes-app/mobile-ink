@@ -716,10 +716,10 @@ void moveSelection(void* engine, float dx, float dy) {
     }
 }
 
-void setSelectionConfinement(void* engine, int mode, int pageCount) {
+void setSelectionConfinement(void* engine, int mode, int pageCount, int pastePage) {
     if (engine) {
         static_cast<SkiaDrawingEngine*>(engine)->setSelectionConfinement(
-            nativedrawing::selectionConfinementFromInt(mode), pageCount);
+            nativedrawing::selectionConfinementFromInt(mode), pageCount, pastePage);
     }
 }
 

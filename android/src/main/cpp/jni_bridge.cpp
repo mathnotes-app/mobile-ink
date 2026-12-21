@@ -488,10 +488,10 @@ Java_com_mathnotes_mobileink_MobileInkCanvasView_setHoldToShapeEnabledNative(JNI
 }
 
 JNIEXPORT void JNICALL
-Java_com_mathnotes_mobileink_MobileInkCanvasView_setSelectionConfinementNative(JNIEnv* env, jobject obj, jlong contextPtr, jint mode, jint pageCount) {
+Java_com_mathnotes_mobileink_MobileInkCanvasView_setSelectionConfinementNative(JNIEnv* env, jobject obj, jlong contextPtr, jint mode, jint pageCount, jint pastePage) {
     auto* ctx = reinterpret_cast<DrawingContext*>(contextPtr);
     if (ctx && ctx->engine) {
-        ctx->engine->setSelectionConfinement(nativedrawing::selectionConfinementFromInt(mode), pageCount);
+        ctx->engine->setSelectionConfinement(nativedrawing::selectionConfinementFromInt(mode), pageCount, pastePage);
     }
 }
 

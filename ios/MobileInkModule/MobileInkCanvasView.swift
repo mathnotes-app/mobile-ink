@@ -423,6 +423,10 @@ class MobileInkCanvasView: MTKView {
     var selectionConfinementPageCount = 1 {
         didSet { if let engine = drawingEngine { applySelectionConfinement(to: engine) } }
     }
+    /// The page pastes land on in "page" confinement (the shown page); -1 uses the copy's page.
+    var selectionConfinementPage = -1 {
+        didSet { if let engine = drawingEngine { applySelectionConfinement(to: engine) } }
+    }
     private func applySelectionConfinement(to engine: OpaquePointer) {
         let mode: Int32
         switch selectionConfinement {
@@ -433,7 +437,8 @@ class MobileInkCanvasView: MTKView {
             NSLog("[MobileInk] Ignoring unknown selectionConfinement '%@'", selectionConfinement)
             mode = 0
         }
-        setSelectionConfinement(engine, mode, Int32(clamping: max(1, selectionConfinementPageCount)))
+        setSelectionConfinement(engine, mode, Int32(clamping: max(1, selectionConfinementPageCount)),
+                                Int32(clamping: selectionConfinementPage))
     }
     private func applySmoothingLevel(to engine: OpaquePointer) {
         if !setInkSmoothingLevel(engine, smoothingLevel) {
