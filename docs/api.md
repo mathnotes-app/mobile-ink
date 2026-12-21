@@ -27,9 +27,9 @@ High-level continuous notebook component.
 - `pageWidth` / `pageHeight`: logical page size.
 - `minScale` / `maxScale`: viewport zoom bounds.
 - `smoothingLevel`: live ink stabilization, `"off"`, `"low"`, `"medium"` or `"high"`. The default `"low"` is the historical filter. `"off"` keeps raw positions. `"medium"` and `"high"` stabilize slow, shaky movement more than fast movement and draw a transient segment from the smoothed stroke to the pen tip; when the pen lifts that segment becomes the stroke's end, so the saved stroke matches the last frame drawn. A change applies from the next stroke. Pressure and tilt filtering are the same at every level; erasing and lasso input are never smoothed.
-- `pageDirection`: `"vertical"` (default) scrolls continuously. `"horizontal"` shows one page at a time and turns pages with a left/right swipe (one finger in Pencil mode, two fingers in finger-drawing mode). A swipe turns while the page fits the viewport width; zoom in to pan within a page. Pages above and below the shown page are masked and cannot be drawn on. Document coordinates, saved data, overlays, selection and export are identical in both modes.
+- `pageDirection`: `"vertical"` (default) scrolls continuously. `"horizontal"` shows one page at a time and turns pages with a left/right swipe (one finger in Pencil mode, two fingers in finger-drawing mode). A swipe turns while the page fits the viewport width; zoom in to pan within a page. Pages above and below the shown page are masked and cannot be drawn on. Document coordinates, saved data, overlays, selection and export are identical in both modes. A lasso selection moved or resized in horizontal mode stops at the edge of its page; in vertical mode it can cross page seams but stops at the edge of the document.
 - `doubleTapZoomEnabled`: when `true`, a finger double tap returns to fit when zoomed and otherwise zooms in by `doubleTapZoomFactor` (default `2`) centered on the tap. It never fires for Apple Pencil, during ink input, on blocked overlay regions, or in finger-drawing mode. Content taps then wait for the double-tap window (about 260 ms).
-- `fitPageToWidth`: when `true`, a landscape viewport wider than the page fits the page width on first layout and rotation, and `scrollToPage` keeps the current zoom. Defaults to `false`.
+- `fitPageToWidth`: when `true`, a landscape viewport wider than the page fits the page width on first layout and rotation, and stays fitted when only its width changes while at fit (Split View, Stage Manager, a side pane opening or closing); a viewport zoomed away from fit keeps its scale. `scrollToPage` keeps the current zoom. Defaults to `false`.
 - `onPullPage()`: called when the user drags deliberately past the end of the last page, or swipes past the last page in horizontal mode, to ask for another page. `ContinuousDocumentCanvas` stops appending a page automatically after drawing on the last page when this is provided.
 - `annotationsHidden`: when `true` (`ContinuousDocumentCanvas` only), only the page paper or PDF page shows. Ink, images, text and the host `overlay` are hidden, and every editing input is ignored: Pencil and finger drawing, content taps, overlay touch exclusion, Pencil double-tap and pull-to-add-page. Pan, zoom, double-tap zoom and page turns keep working, in both page directions. The document data, autosave and export are unchanged. Defaults to `false`.
 - `showPageLabels`: whether the generic example-style page number labels render.
@@ -92,6 +92,8 @@ Important ref methods:
 - `undo()` / `redo()` / `clear()`
 - `performCopy()` / `performPaste()` / `performDelete()`
 - `releaseEngine()`
+
+Props: `selectionConfinement` keeps a moved or resized lasso selection on the canvas (`"canvas"`) or on the page it started on (`"page"`, with `selectionConfinementPageCount` equal pages splitting the canvas height). The default `"none"` leaves it unconfined.
 
 ## `ZoomableInkViewport`
 

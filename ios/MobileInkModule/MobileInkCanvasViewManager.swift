@@ -38,6 +38,12 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
   @objc var smoothingLevel: NSString = "low" {
     didSet { drawingView?.smoothingLevel = smoothingLevel as String }
   }
+  @objc var selectionConfinement: NSString = "none" {
+    didSet { drawingView?.selectionConfinement = selectionConfinement as String }
+  }
+  @objc var selectionConfinementPageCount: NSInteger = 1 {
+    didSet { drawingView?.selectionConfinementPageCount = selectionConfinementPageCount }
+  }
   @objc var viewportMotionActive: Bool = false {
     didSet { drawingView?.viewportMotionActive = viewportMotionActive }
   }
@@ -168,6 +174,8 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
     view.holdToShapeEnabled = holdToShapeEnabled
     view.selectionToolbarHidden = selectionToolbarHidden
     view.smoothingLevel = smoothingLevel as String
+    view.selectionConfinement = selectionConfinement as String
+    view.selectionConfinementPageCount = selectionConfinementPageCount
     view.viewportMotionActive = viewportMotionActive
     view.onImageLayersError = onImageLayersError
     view.onImageLayersReady = onImageLayersReady

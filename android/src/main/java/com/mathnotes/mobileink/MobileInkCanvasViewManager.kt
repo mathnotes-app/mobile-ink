@@ -65,6 +65,16 @@ class MobileInkCanvasViewManager(private val reactContext: ReactApplicationConte
         view.smoothingLevel = level ?: "low"
     }
 
+    @ReactProp(name = "selectionConfinement")
+    fun setSelectionConfinement(view: MobileInkCanvasView, confinement: String?) {
+        view.selectionConfinement = confinement ?: "none"
+    }
+
+    @ReactProp(name = "selectionConfinementPageCount", defaultInt = 1)
+    fun setSelectionConfinementPageCount(view: MobileInkCanvasView, pageCount: Int) {
+        view.selectionConfinementPageCount = pageCount
+    }
+
     @ReactProp(name = "renderSuspended")
     fun setRenderSuspended(view: MobileInkCanvasView, suspended: Boolean) {
         view.renderSuspended = suspended

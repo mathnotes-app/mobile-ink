@@ -24,6 +24,7 @@
 #include <cstdint>
 #include "DrawingTypes.h"
 #include "InputSmoothing.h"
+#include "SelectionConfinement.h"
 
 class GrDirectContext;
 
@@ -100,6 +101,9 @@ public:
     void copySelection();
     void pasteSelection(float offsetX, float offsetY);
     void moveSelection(float dx, float dy);
+    // Keeps moved and resized selections on the canvas or on their page
+    // (see SelectionConfinement). Pages split the canvas height equally.
+    void setSelectionConfinement(SelectionConfinement mode, int pageCount);
     void finalizeMove(); // Call when move operation completes to update history
     void beginSelectionTransform(int handleIndex);
     void updateSelectionTransform(float x, float y);
@@ -264,6 +268,13 @@ private:
     bool hasDragCache_ = false;                 // True if snapshots are pre-cached
     float selectionOffsetX_ = 0.0f;
     float selectionOffsetY_ = 0.0f;
+    // Finger travel since the drag began; selectionOffset is this clamped to
+    // selectionOffsetRange_, so a confined selection rejoins the finger.
+    float selectionRawOffsetX_ = 0.0f;
+    float selectionRawOffsetY_ = 0.0f;
+    SelectionOffsetRange selectionOffsetRange_ = selectionOffsetRange(SkRect::MakeEmpty(), SkRect::MakeEmpty());
+    SelectionConfinement selectionConfinement_ = SelectionConfinement::None;
+    int selectionConfinementPageCount_ = 1;
     bool isTransformingSelection_ = false;
     bool selectionTransformHasDelta_ = false;
     int selectionTransformHandleIndex_ = -1;

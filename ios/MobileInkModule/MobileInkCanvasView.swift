@@ -415,6 +415,26 @@ class MobileInkCanvasView: MTKView {
     var smoothingLevel = "low" {
         didSet { if let engine = drawingEngine { applySmoothingLevel(to: engine) } }
     }
+    /// "none" (default), "canvas" or "page"; see cpp/SelectionConfinement.h.
+    var selectionConfinement = "none" {
+        didSet { if let engine = drawingEngine { applySelectionConfinement(to: engine) } }
+    }
+    /// Equal pages splitting the canvas height in "page" confinement.
+    var selectionConfinementPageCount = 1 {
+        didSet { if let engine = drawingEngine { applySelectionConfinement(to: engine) } }
+    }
+    private func applySelectionConfinement(to engine: OpaquePointer) {
+        let mode: Int32
+        switch selectionConfinement {
+        case "none": mode = 0
+        case "canvas": mode = 1
+        case "page": mode = 2
+        default:
+            NSLog("[MobileInk] Ignoring unknown selectionConfinement '%@'", selectionConfinement)
+            mode = 0
+        }
+        setSelectionConfinement(engine, mode, Int32(clamping: max(1, selectionConfinementPageCount)))
+    }
     private func applySmoothingLevel(to engine: OpaquePointer) {
         if !setInkSmoothingLevel(engine, smoothingLevel) {
             NSLog("[MobileInk] Ignoring unknown smoothingLevel '%@'", smoothingLevel)
@@ -2053,6 +2073,7 @@ class MobileInkCanvasView: MTKView {
 
         setHoldToShapeEnabled(engine, holdToShapeEnabled)
         applySmoothingLevel(to: engine)
+        applySelectionConfinement(to: engine)
         setViewportMotionActive(engine, viewportMotionActive)
         applyPendingBackgroundType(to: engine)
         applyRenderViewportToEngine()

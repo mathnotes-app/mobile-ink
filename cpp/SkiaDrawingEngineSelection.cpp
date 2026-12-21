@@ -191,8 +191,17 @@ void SkiaDrawingEngine::moveSelection(float dx, float dy) {
 
     // OPTIMIZATION: Just accumulate offset - O(1), no path/point modification
     // Selected strokes are rendered from cached snapshot with offset
-    selectionOffsetX_ += dx;
-    selectionOffsetY_ += dy;
+    selectionRawOffsetX_ += dx;
+    selectionRawOffsetY_ += dy;
+    selectionOffsetX_ = std::clamp(selectionRawOffsetX_, selectionOffsetRange_.minDx, selectionOffsetRange_.maxDx);
+    selectionOffsetY_ = std::clamp(selectionRawOffsetY_, selectionOffsetRange_.minDy, selectionOffsetRange_.maxDy);
+}
+
+void SkiaDrawingEngine::setSelectionConfinement(SelectionConfinement mode, int pageCount) {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex_);
+
+    selectionConfinement_ = mode;
+    selectionConfinementPageCount_ = std::max(1, pageCount);
 }
 
 void SkiaDrawingEngine::finalizeMove() {
@@ -246,6 +255,17 @@ void SkiaDrawingEngine::updateSelectionTransform(float x, float y) {
     const SkRect originalBounds = boundsForStrokeCopies(selectionTransformOriginalStrokes_);
     if (originalBounds.isEmpty()) {
         return;
+    }
+    // The dragged handle becomes the selection's new edge, so keeping it in
+    // the confinement area keeps the resized ink there. Joining the original
+    // bounds lets a selection already past an edge resize without jumping.
+    SkRect area = selectionConfinementArea(selectionConfinement_, selectionConfinementPageCount_,
+        static_cast<float>(width_), static_cast<float>(height_), originalBounds);
+    if (!area.isEmpty()) {
+        area.join(originalBounds);
+        const SkPoint confined = clampPointToArea(x, y, area);
+        x = confined.x();
+        y = confined.y();
     }
 
     float anchorX = 0.0f;
@@ -483,6 +503,11 @@ void SkiaDrawingEngine::beginSelectionDrag() {
     isDraggingSelection_ = true;
     selectionOffsetX_ = 0.0f;
     selectionOffsetY_ = 0.0f;
+    selectionRawOffsetX_ = 0.0f;
+    selectionRawOffsetY_ = 0.0f;
+    const SkRect selection = selectedPointBounds(strokes_, selectedIndices_);
+    selectionOffsetRange_ = selectionOffsetRange(selection, selectionConfinementArea(selectionConfinement_,
+        selectionConfinementPageCount_, static_cast<float>(width_), static_cast<float>(height_), selection));
 }
 
 void SkiaDrawingEngine::endSelectionDrag() {
@@ -492,6 +517,8 @@ void SkiaDrawingEngine::endSelectionDrag() {
     hasDragCache_ = false;
     selectionOffsetX_ = 0.0f;
     selectionOffsetY_ = 0.0f;
+    selectionRawOffsetX_ = 0.0f;
+    selectionRawOffsetY_ = 0.0f;
     dragBackgroundSnapshot_ = nullptr;
     nonSelectedSnapshot_ = nullptr;
     selectedSnapshot_ = nullptr;

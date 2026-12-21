@@ -46,6 +46,7 @@ export const supportsRenderBackendProp =
 export const supportsHoldToShapeProp = !!mobileInkCanvasViewConfig?.NativeProps?.holdToShapeEnabled;
 export const supportsSelectionToolbarHiddenProp = !!mobileInkCanvasViewConfig?.NativeProps?.selectionToolbarHidden;
 export const supportsSmoothingLevelProp = !!mobileInkCanvasViewConfig?.NativeProps?.smoothingLevel;
+export const supportsSelectionConfinementProp = !!mobileInkCanvasViewConfig?.NativeProps?.selectionConfinement;
 export const supportsViewportMotionProp = !!mobileInkCanvasViewConfig?.NativeProps?.viewportMotionActive;
 
 const backgroundConfig = UIManager.getViewManagerConfig('MobileInkBackgroundView') as
