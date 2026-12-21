@@ -26,6 +26,7 @@ import {
   resolveCenteredZoom,
   resolveFitScale,
 } from './zoomable-ink-viewport/zoomTargets';
+import { resolveLayoutRefit } from './zoomable-ink-viewport/layoutRefit';
 import { LIGHT_BACKDROP } from './infinite-ink-canvas/styles';
 import { PageBandMasks } from './zoomable-ink-viewport/PageBandMasks';
 import { useViewportTransition } from './zoomable-ink-viewport/useViewportTransition';
@@ -195,36 +196,26 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       containerHeight.value = height;
       fitScale.value = resolveFitScale(fitContentToWidth, width, contentWidth, isLandscape, minScale, maxScale);
 
-      // On orientation change, reset pan/zoom to defaults. A software keyboard
-      // can shrink the viewport height by several hundred pixels too, but it
-      // does not rotate the viewport: its width stays stable. Treating that as
-      // an orientation change recenters the document and hides the active text
-      // box behind the keyboard.
-      const isOrientationChange =
-        prevWidth > 0 &&
-        prevHeight > 0 &&
-        Math.abs(width - prevWidth) > 200 &&
-        Math.abs(height - prevHeight) > 200;
-      const layoutFit = fitContentToWidth && width > contentWidth && contentWidth > 0 && isLandscape
-        ? Math.min(maxScale, width / contentWidth) : startingScale;
-      if (fitContentToWidth && ((!prevWidth && layoutFit !== startingScale) || isOrientationChange)) {
-        // Fit the content width and keep the same content at the top edge.
-        const oldTop = pageTopTranslateY(scale.value, prevHeight, contentPadding, 0, 0);
-        const nextTop = pageTopTranslateY(layoutFit, height, contentPadding, 0, 0);
-        translateX.value = 0;
-        translateY.value = nextTop + (prevHeight ? (translateY.value - oldTop) * layoutFit / scale.value : 0);
-        scale.value = layoutFit;
-      } else if (isOrientationChange) {
+      // Rotation, a width-only resize at fit, and the first layout can each
+      // change the transform; a keyboard (height-only) change never does.
+      const refit = resolveLayoutRefit({
+        fitContentToWidth, isLandscape, contentWidth, contentPadding, startingScale, maxScale,
+        prevWidth, prevHeight, width, height, scale: scale.value, translateY: translateY.value,
+      });
+      if (refit.kind === 'none') return;
+      if (refit.kind === 'fit') {
+        translateX.value = refit.translateX;
+        translateY.value = refit.translateY;
+        scale.value = refit.scale;
+      } else {
         // Reset to initial state - CSS handles positioning (flex-start in landscape, center in portrait)
         translateX.value = 0;
         translateY.value = 0;
         scale.value = 1;
-      } else {
-        return;
       }
       if (pagedMode.value) {
         const bounds = bandBounds(scale.value, pageIndex.value, width, height);
-        translateY.value = isOrientationChange && !fitContentToWidth
+        translateY.value = refit.kind === 'reset'
           ? bounds.maxY : clamp(translateY.value, bounds.minY, bounds.maxY);
       }
       savedTranslateX.value = translateX.value;
