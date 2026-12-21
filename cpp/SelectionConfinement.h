@@ -42,4 +42,32 @@ SkRect selectedPointBounds(const std::vector<Stroke>& strokes, const std::unorde
 // Clamps a point into `area`; an empty area leaves it unchanged.
 SkPoint clampPointToArea(float x, float y, const SkRect& area);
 
+// Where pasted copies go: a copied point p lands at
+// pivot + (p - pivot) * scale + (dx, dy), with pivot the copied bounds' top-left.
+struct PastePlacement {
+    float pivotX;
+    float pivotY;
+    float scale;
+    float dx;
+    float dy;
+};
+
+// Places copies with `copied` point bounds at `offset` from where they were
+// copied, kept inside the confinement area. Canvas keeps them on the canvas.
+// Page puts them at the same spot on `targetPage` (or, when `targetPage` is
+// out of range, on the page they were copied from) and keeps them there.
+// Copies larger than the area shrink uniformly to fit. Unconfined, or
+// without bounds, the placement is the plain offset.
+PastePlacement confinedPastePlacement(SelectionConfinement mode, int pageCount, int targetPage,
+                                      float canvasWidth, float canvasHeight, const SkRect& copied,
+                                      float offsetX, float offsetY);
+
+// Bounds of the ink strokes' points (eraser strokes only cut ink), or an
+// inverted rect when no ink stroke has a point.
+SkRect inkPointBounds(const std::vector<Stroke>& strokes);
+
+// Applies a placement's scale about its pivot to stroke copies; the caller
+// translates them and rebuilds their paths.
+void scaleStrokeCopies(std::vector<Stroke>& copies, const PastePlacement& placement);
+
 }  // namespace nativedrawing

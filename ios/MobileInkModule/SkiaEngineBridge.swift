@@ -211,7 +211,7 @@ func pasteSelection(_ engine: OpaquePointer, _ offsetX: Float, _ offsetY: Float)
 func moveSelection(_ engine: OpaquePointer, _ dx: Float, _ dy: Float)
 
 @_silgen_name("setSelectionConfinement")
-func setSelectionConfinement(_ engine: OpaquePointer, _ mode: Int32, _ pageCount: Int32)
+func setSelectionConfinement(_ engine: OpaquePointer, _ mode: Int32, _ pageCount: Int32, _ pastePage: Int32)
 
 @_silgen_name("finalizeMove")
 func finalizeMove(_ engine: OpaquePointer)

@@ -367,6 +367,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
             smoothingLevel={props.smoothingLevel}
             selectionConfinement={props.pageDirection === 'horizontal' ? 'page' : 'canvas'}
             selectionConfinementPageCount={pages.length}
+            selectionConfinementPage={horizontal ? visiblePage : -1}
             viewportMotionActive={viewportMotionActive}
             onDrawingBegin={event => {
               setInkInputActive(true);

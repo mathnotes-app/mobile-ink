@@ -93,7 +93,7 @@ Important ref methods:
 - `performCopy()` / `performPaste()` / `performDelete()`
 - `releaseEngine()`
 
-Props: `selectionConfinement` keeps a moved or resized lasso selection on the canvas (`"canvas"`) or on the page it started on (`"page"`, with `selectionConfinementPageCount` equal pages splitting the canvas height). The default `"none"` leaves it unconfined.
+Props: `selectionConfinement` keeps a moved, resized or pasted lasso selection on the canvas (`"canvas"`) or on its page (`"page"`, with `selectionConfinementPageCount` equal pages splitting the canvas height). With `"page"`, pastes land on `selectionConfinementPage` (the page the host shows) at the copy's spot on its page, or on the page the copy came from when it is `-1` (the default). A paste that would cross the area's edge moves inside it and shrinks to fit when larger. The default `"none"` leaves selections unconfined. `ContinuousDocumentCanvas` sets these itself: `"page"` with the shown page in horizontal paging, `"canvas"` in vertical scrolling.
 
 ## `ZoomableInkViewport`
 

@@ -423,6 +423,10 @@ class MobileInkCanvasView: MTKView {
     var selectionConfinementPageCount = 1 {
         didSet { if let engine = drawingEngine { applySelectionConfinement(to: engine) } }
     }
+    /// The page pastes land on in "page" confinement (the shown page); -1 uses the copy's page.
+    var selectionConfinementPage = -1 {
+        didSet { if let engine = drawingEngine { applySelectionConfinement(to: engine) } }
+    }
     private func applySelectionConfinement(to engine: OpaquePointer) {
         let mode: Int32
         switch selectionConfinement {
@@ -433,7 +437,8 @@ class MobileInkCanvasView: MTKView {
             NSLog("[MobileInk] Ignoring unknown selectionConfinement '%@'", selectionConfinement)
             mode = 0
         }
-        setSelectionConfinement(engine, mode, Int32(clamping: max(1, selectionConfinementPageCount)))
+        setSelectionConfinement(engine, mode, Int32(clamping: max(1, selectionConfinementPageCount)),
+                                Int32(clamping: selectionConfinementPage))
     }
     private func applySmoothingLevel(to engine: OpaquePointer) {
         if !setInkSmoothingLevel(engine, smoothingLevel) {
@@ -1037,35 +1042,7 @@ class MobileInkCanvasView: MTKView {
         guard let selectionRect = selectionBoundsInTouchSpace(engine: engine) else {
             return nil
         }
-        let minX = selectionRect.minX
-        let minY = selectionRect.minY
-        let maxX = selectionRect.maxX
-        let maxY = selectionRect.maxY
-
-        let centerX = (minX + maxX) * 0.5
-        let centerY = (minY + maxY) * 0.5
-        let handles: [(Int32, CGPoint)] = [
-            (0, CGPoint(x: minX, y: minY)),
-            (1, CGPoint(x: centerX, y: minY)),
-            (2, CGPoint(x: maxX, y: minY)),
-            (3, CGPoint(x: minX, y: centerY)),
-            (4, CGPoint(x: maxX, y: centerY)),
-            (5, CGPoint(x: minX, y: maxY)),
-            (6, CGPoint(x: centerX, y: maxY)),
-            (7, CGPoint(x: maxX, y: maxY)),
-        ]
-        let hitRadius: CGFloat = 28
-        let hitRadiusSquared = hitRadius * hitRadius
-
-        for (index, point) in handles {
-            let dx = location.x - point.x
-            let dy = location.y - point.y
-            if dx * dx + dy * dy <= hitRadiusSquared {
-                return index
-            }
-        }
-
-        return nil
+        return MobileInkSelectionGeometry.handleIndex(selectionRect, location, hitRadius: 28)
     }
 
     private func handleFingerSelectionTouch(

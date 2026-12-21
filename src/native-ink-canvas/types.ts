@@ -46,13 +46,20 @@ export interface NativeInkCanvasProps {
   /** Live ink stabilization; defaults to "low", the historical filter. */
   smoothingLevel?: InkSmoothingLevel;
   /**
-   * Where a moved or resized lasso selection may go: "none" (default) leaves
-   * it unconfined, "canvas" keeps it on the canvas, and "page" keeps it on the
-   * page it started on, with selectionConfinementPageCount equal pages
-   * splitting the canvas height.
+   * Where a moved, resized or pasted lasso selection may go: "none" (default)
+   * leaves it unconfined, "canvas" keeps it on the canvas, and "page" keeps it
+   * on its page, with selectionConfinementPageCount equal pages splitting the
+   * canvas height. Pastes that would cross the area's edge move inside it and
+   * shrink to fit when larger.
    */
   selectionConfinement?: NativeSelectionConfinement;
   selectionConfinementPageCount?: number;
+  /**
+   * With "page" confinement, the page pastes land on (the page the host
+   * shows), at the copy's spot within its page. -1 (default) pastes onto the
+   * page the copy came from.
+   */
+  selectionConfinementPage?: number;
   /** Reuse cached ink at an approximate resolution while the viewport moves. */
   viewportMotionActive?: boolean;
   /** iOS only: Fired when Apple Pencil barrel is double-tapped (2nd gen+) */
