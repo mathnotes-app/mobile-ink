@@ -328,6 +328,8 @@ class MobileInkBackgroundView: UIView {
       drawDottedBackground(in: context, rect: rect, dark: dark)
     case "graph":
       drawGraphBackground(in: context, rect: rect, dark: dark)
+    case let type where MobileInkPaperPattern(type) != nil:
+      drawSizedPattern(in: context, rect: rect, dark: dark)
     case "pdf":
       break // The tiled child renders visible PDF regions at the zoom scale.
     default:
@@ -520,6 +522,13 @@ class MobileInkBackgroundView: UIView {
     }
   }
 
+  private func drawSizedPattern(in context: CGContext, rect: CGRect, dark: Bool) {
+    MobileInkPaperPattern(backgroundType)?.draw(
+      in: context, width: rect.width, height: rect.height,
+      pageHeight: resolvedSinglePageHeight(for: rect), dark: dark
+    )
+  }
+
   // MARK: - PDF Rendering
 
   private func drawPDFBackground(in context: CGContext, rect: CGRect, pdfPage: CGPDFPage) {
@@ -571,6 +580,8 @@ class MobileInkBackgroundView: UIView {
       drawDottedBackground(in: context, rect: rect, dark: dark)
     case "graph":
       drawGraphBackground(in: context, rect: rect, dark: dark)
+    case let type where MobileInkPaperPattern(type) != nil:
+      drawSizedPattern(in: context, rect: rect, dark: dark)
     case "pdf":
       if windowPageNumbers.count > 1 {
         drawPDFWindowBackground(in: context, rect: rect)

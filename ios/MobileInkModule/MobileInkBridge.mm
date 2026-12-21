@@ -369,6 +369,10 @@ void touchEnded(void* engine, long timestamp) {
     }
 }
 
+void cancelInkStroke(void* engine) {
+    if (engine) static_cast<SkiaDrawingEngine*>(engine)->cancelStroke();
+}
+
 void cancelLasso(void* engine) {
     if (engine) static_cast<SkiaDrawingEngine*>(engine)->cancelLasso();
 }

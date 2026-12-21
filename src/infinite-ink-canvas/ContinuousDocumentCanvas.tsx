@@ -23,6 +23,8 @@ import { nativeToolType } from '../utils/highlighterTip';
 export type ContinuousDocumentCanvasRef = InfiniteInkCanvasRef & {
   recordExternalEdit: (before: string, after: string) => Promise<boolean>;
   reserveLayerOrder: () => Promise<number>;
+  /** Whether undo and redo have anything to act on, external edits included. */
+  getHistoryState: () => Promise<{ canUndo: boolean; canRedo: boolean }>;
   /** Copies the lasso selection to the engine clipboard used by pasteSelection. */
   copySelection: () => void;
   pasteSelection: () => void;
@@ -51,6 +53,18 @@ export type ContinuousDocumentCanvasProps = InfiniteInkCanvasProps & {
    * visible while annotations are hidden (for example search highlights).
    */
   persistentOverlay?: React.ReactNode;
+  /**
+   * Paper of one page, as a background type. Defaults to `backgroundType` for
+   * every page. Keep the function stable: a new one redraws every page.
+   */
+  pageBackgroundType?: (page: NotebookPage, pageIndex: number) => string;
+  /**
+   * Two or three fingers double tapped the document (in most note apps, undo
+   * and redo). Never fires for a pinch, a scroll, a page turn or while a
+   * stylus is writing. In finger-drawing mode the taps leave no ink. When
+   * omitted, nothing is recognized and touch handling is unchanged.
+   */
+  onMultiFingerDoubleTap?: (fingers: 2 | 3) => void;
 };
 
 /**
@@ -127,7 +141,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
   }, []);
   const applyTool = useCallback(() => {
     const tool = callbacks.current.toolState;
-    canvas.current?.setTool(nativeToolType(tool.toolType, tool.tip), tool.width, tool.color, tool.eraserMode);
+    canvas.current?.setTool(nativeToolType(tool.toolType, tool.tip, tool.evenWidth), tool.width, tool.color, tool.eraserMode);
   }, []);
   useEffect(() => { if (ready.current) applyTool(); }, [toolState, applyTool]);
   useEffect(() => {
@@ -222,14 +236,15 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     viewport.current?.setTransform({ scale: 1, translateX: 0, translateY: -(bounded * pageHeight + contentPadding),
       pageIndex: bounded, animated });
   }, [contentPadding, pageHeight, showPage]);
-  const addPage = useCallback(async (options?: { force?: boolean; scroll?: boolean }) => {
+  const addPage = useCallback(async (options?: { force?: boolean; scroll?: boolean; paperType?: string | null }) => {
     if (!ready.current) throw new Error('Document is not ready to add a page');
     const last = pagesRef.current[pagesRef.current.length - 1];
     if (!options?.force && last && !pageHasContent(last, dirtyPages.current)) {
       if (options?.scroll !== false) scrollToPage(pagesRef.current.length - 1);
       return;
     }
-    const next = [...pagesRef.current, createBlankPage(pagesRef.current.length)];
+    const paperType = options?.paperType === undefined ? last?.paperType : options.paperType ?? undefined;
+    const next = [...pagesRef.current, createBlankPage(pagesRef.current.length, paperType)];
     revision.current++;
     replacePages(next);
     if (options?.scroll !== false) scrollToPage(next.length - 1);
@@ -240,6 +255,8 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
       ? canvas.current.recordExternalEdit(before, after) : Promise.resolve(false),
     reserveLayerOrder: () => ready.current && canvas.current
       ? canvas.current.reserveLayerOrder() : Promise.reject(new Error('Document canvas is not ready')),
+    getHistoryState: () => ready.current && canvas.current
+      ? canvas.current.getHistoryState() : Promise.resolve({ canUndo: false, canRedo: false }),
     copySelection: () => { if (ready.current) canvas.current?.performCopy(); },
     pasteSelection: () => { if (ready.current) canvas.current?.performPaste(); },
     deleteSelection: () => { if (ready.current) canvas.current?.performDelete(); },
@@ -248,7 +265,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     undo: () => { if (ready.current) canvas.current?.undo(); },
     redo: () => { if (ready.current) canvas.current?.redo(); },
     clearCurrentPage: () => { if (ready.current) canvas.current?.clearDocumentPage(currentPage.current, pageHeight * density); },
-    setTool: tool => canvas.current?.setTool(nativeToolType(tool.toolType, tool.tip), tool.width, tool.color, tool.eraserMode),
+    setTool: tool => canvas.current?.setTool(nativeToolType(tool.toolType, tool.tip, tool.evenWidth), tool.width, tool.color, tool.eraserMode),
     getCurrentPageIndex: () => currentPage.current,
     resetViewport: (animated = true) => animated ? viewport.current?.resetZoomAnimated() : viewport.current?.resetZoom(),
     scrollToPage,
@@ -317,6 +334,13 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
     callbacks.current.onTransformChange?.(next);
   }, [contentPadding, horizontal, pageHeight, props.renderBackend, renderLayout, showPage, updateRenderTarget]);
   const setInkInputActive = useInkInputSuppression(viewport);
+  const onMultiFingerDoubleTap = useCallback((fingers: 2 | 3) => {
+    // The taps themselves are not writing: nothing may follow from them.
+    appendAfterStroke.current = false;
+    setInkInputActive(false);
+    if (ready.current) callbacks.current.onMultiFingerDoubleTap?.(fingers);
+  }, [setInkInputActive]);
+  const multiFingerTaps = !!props.onMultiFingerDoubleTap && !hidden;
   const onZoomPreparationReady = useCallback(({ nativeEvent }: { nativeEvent: { json: string } }) => {
     let candidate: DocumentRenderTarget & { prefetch?: boolean };
     try { candidate = JSON.parse(nativeEvent.json) as DocumentRenderTarget & { prefetch?: boolean }; }
@@ -339,6 +363,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
       pageDirection={props.pageDirection} pageHeight={pageHeight} pageCount={pages.length} onPageIndexChange={showViewportPage}
       pageBackdropColor={backdropColor(props.displayAppearance)}
       doubleTapZoomEnabled={props.doubleTapZoomEnabled} doubleTapZoomFactor={props.doubleTapZoomFactor}
+      onMultiFingerDoubleTap={multiFingerTaps ? onMultiFingerDoubleTap : undefined}
       fingerDrawingEnabled={props.fingerDrawingEnabled && !hidden} enableMomentumScroll lockHorizontalPanNearFit
       onContentTap={props.fingerDrawingEnabled || hidden ? undefined : props.onContentTap}
       blockedTouchRects={hidden ? undefined : blockedTouchRects} singleFingerPanBlocked={!hidden && selectionRects.length > 0}
@@ -349,6 +374,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
           (props.documentImageLayersJSON === undefined || props.documentImageLayersJSON === installedImageLayers) ? "auto" : "none"}
           style={{ width: pageWidth, height: documentHeight }}>
           <PageBackgrounds displayAppearance={props.displayAppearance} pages={pages} pageWidth={pageWidth} pageHeight={pageHeight} backgroundType={props.backgroundType ?? 'plain'}
+            pageBackgroundType={props.pageBackgroundType}
             pdfBackgroundBaseUri={props.pdfBackgroundBaseUri} visiblePageIndex={visiblePage} showPageLabels={props.showPageLabels ?? true} />
           <View testID="continuous-document-overlay" pointerEvents={overlayInteractive ? 'box-none' : 'none'}
             style={[StyleSheet.absoluteFillObject, { zIndex: overlayInteractive ? 2 : 0 }, hidden && styles.hiddenLayer]}>{props.overlay}</View>
@@ -364,6 +390,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
             drawingPolicy={props.fingerDrawingEnabled ? 'anyinput' : 'pencilonly'} onCanvasReady={onReady}
             selectionToolbarHidden={props.nativeSelectionToolbarHidden}
             holdToShapeEnabled={props.holdToShapeEnabled}
+            multiFingerTapsEnabled={multiFingerTaps}
             smoothingLevel={props.smoothingLevel}
             selectionConfinement={props.pageDirection === 'horizontal' ? 'page' : 'canvas'}
             selectionConfinementPageCount={pages.length}
@@ -381,6 +408,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
             }}
             onDrawingChange={event => {
               setInkInputActive(false);
+              if (event?.nativeEvent.strokeDiscarded) { appendAfterStroke.current = false; schedulePrewarm(); return; }
               if (!ready.current) return;
               const action = event?.nativeEvent.historyAction;
               const patch = event?.nativeEvent.externalEdit?.payload;
@@ -395,7 +423,8 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
               if (page) dirtyPages.current.add(page.id);
               if (appendAfterStroke.current) {
                 appendAfterStroke.current = false;
-                replacePages([...pagesRef.current, createBlankPage(pagesRef.current.length)]);
+                const last = pagesRef.current[pagesRef.current.length - 1];
+                replacePages([...pagesRef.current, createBlankPage(pagesRef.current.length, last?.paperType)]);
               }
               if (page) callbacks.current.onDrawingChange?.(page.id);
               if (action) callbacks.current.onHistoryAction?.(action);

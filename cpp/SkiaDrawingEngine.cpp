@@ -30,6 +30,8 @@ constexpr float kPenAltitudeSmoothing = 0.24f;
 constexpr float kDefaultMinDistanceRealtime = 2.0f;
 constexpr float kPenMinDistanceRealtime = 1.0f;
 constexpr float kMinimumWidthDelta = 0.65f;
+constexpr float kEvenPenPressure = 1.0f;
+constexpr float kEvenPenAltitude = 1.57079632679f;  // Upright, so no tilt.
 
 bool usesEnhancedPenProfile(const std::string& toolType, bool isPencilInput) {
     return toolType == "pen" && isPencilInput;
@@ -120,6 +122,21 @@ void SkiaDrawingEngine::revertDelta(const StrokeDelta& delta) {
     revertStrokeDelta(delta, strokes_, eraserCircles_, *pathRenderer_);
 }
 
+// Recording full pressure and an upright pen, rather than only a constant
+// width, keeps everything later derived from the points (opacity included)
+// even as well.
+void SkiaDrawingEngine::applyEvenPen(float& pressure, float& altitude) const {
+    if (!strokeIsEven_) return;
+    pressure = kEvenPenPressure;
+    altitude = kEvenPenAltitude;
+}
+
+float SkiaDrawingEngine::inkWidth(float pressure, float altitude, bool enhancedPenProfile) const {
+    const float baseWidth = currentPaint_.getStrokeWidth();
+    return strokeIsEven_ ? baseWidth
+        : pathRenderer_->calculateWidth(pressure, altitude, baseWidth, currentTool_, enhancedPenProfile);
+}
+
 void SkiaDrawingEngine::touchBegan(
     float x,
     float y,
@@ -142,14 +159,9 @@ void SkiaDrawingEngine::touchBegan(
 
     const bool enhancedPenProfile = usesEnhancedPenProfile(currentTool_, isPencilInput);
     currentStrokeUsesEnhancedPenProfile_ = enhancedPenProfile;
-    float baseWidth = currentPaint_.getStrokeWidth();
-    float calculatedWidth = pathRenderer_->calculateWidth(
-        pressure,
-        altitude,
-        baseWidth,
-        currentTool_,
-        enhancedPenProfile
-    );
+    strokeIsEven_ = evenPenSelected_;
+    applyEvenPen(pressure, altitude);
+    const float calculatedWidth = inkWidth(pressure, altitude, enhancedPenProfile);
 
     Point p = {x, y, pressure, azimuth, altitude, calculatedWidth, timestamp};
     currentPoints_.push_back(p);
@@ -188,6 +200,7 @@ void SkiaDrawingEngine::touchMoved(
     std::lock_guard<std::recursive_mutex> lock(stateMutex_);
 
     if (currentPoints_.empty()) return;
+    applyEvenPen(pressure, altitude);
     // Transient points (Pencil predictions, the live tip) are redrawn from
     // each new sample. Android never calls clearPredictedPoints, so the
     // engine withdraws them itself.
@@ -251,13 +264,7 @@ void SkiaDrawingEngine::touchMoved(
 
         if (distSq < minDistanceRealtime * minDistanceRealtime) {
             float baseWidth = currentPaint_.getStrokeWidth();
-            float calculatedWidth = pathRenderer_->calculateWidth(
-                smoothedPressure,
-                smoothedAltitude,
-                baseWidth,
-                currentTool_,
-                enhancedPenProfile
-            );
+            float calculatedWidth = inkWidth(smoothedPressure, smoothedAltitude, enhancedPenProfile);
 
             if (enhancedPenProfile && hasLastSmoothedPoint_) {
                 calculatedWidth = limitWidthDelta(lastSmoothedPoint_.calculatedWidth, calculatedWidth, baseWidth);
@@ -280,13 +287,7 @@ void SkiaDrawingEngine::touchMoved(
     }
 
     float baseWidth = currentPaint_.getStrokeWidth();
-    float calculatedWidth = pathRenderer_->calculateWidth(
-        smoothedPressure,
-        smoothedAltitude,
-        baseWidth,
-        currentTool_,
-        enhancedPenProfile
-    );
+    float calculatedWidth = inkWidth(smoothedPressure, smoothedAltitude, enhancedPenProfile);
 
     if (enhancedPenProfile && hasLastSmoothedPoint_) {
         calculatedWidth = limitWidthDelta(lastSmoothedPoint_.calculatedWidth, calculatedWidth, baseWidth);
@@ -578,6 +579,7 @@ void SkiaDrawingEngine::addPredictedPoint(
     std::lock_guard<std::recursive_mutex> lock(stateMutex_);
 
     if (currentPoints_.empty()) return;
+    applyEvenPen(pressure, altitude);
 
     const bool enhancedPenProfile = usesEnhancedPenProfile(currentTool_, isPencilInput);
     // Predictions continue from the last point on screen. Above Low that is
@@ -600,13 +602,7 @@ void SkiaDrawingEngine::addPredictedPoint(
     float smoothedAltitude = interpolateValue(lastPoint.altitude, altitude, altitudeSmoothingFactor);
 
     float baseWidth = currentPaint_.getStrokeWidth();
-    float calculatedWidth = pathRenderer_->calculateWidth(
-        smoothedPressure,
-        smoothedAltitude,
-        baseWidth,
-        currentTool_,
-        enhancedPenProfile
-    );
+    float calculatedWidth = inkWidth(smoothedPressure, smoothedAltitude, enhancedPenProfile);
 
     if (enhancedPenProfile) {
         calculatedWidth = limitWidthDelta(lastPoint.calculatedWidth, calculatedWidth, baseWidth);
@@ -659,6 +655,7 @@ void SkiaDrawingEngine::finishStroke(long endTimestamp) {
     // opacity behavior.
     if (!stroke.points.empty()) {
         if (currentStrokeUsesEnhancedPenProfile_
+            || strokeIsEven_
             || currentTool_ == "highlighter"
             || isChiselHighlighterToolType(currentTool_)
             || currentTool_ == "marker"
@@ -919,8 +916,10 @@ void SkiaDrawingEngine::setToolWithParams(const char* toolType, float width, uin
 void SkiaDrawingEngine::setTool(const char* toolType) {
     std::lock_guard<std::recursive_mutex> lock(stateMutex_);
 
-    currentTool_ = toolType;
     std::string tool(toolType);
+    evenPenSelected_ = tool == kEvenPenToolType;
+    if (evenPenSelected_) tool = "pen";
+    currentTool_ = tool;
 
     currentPaint_.setAntiAlias(true);
     currentPaint_.setDither(false);

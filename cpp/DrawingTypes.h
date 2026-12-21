@@ -54,6 +54,14 @@ struct ImageLayer {
     float cornerRadius = 4;
 };
 
+/**
+ * Tool name of a pen whose width and opacity ignore pressure and tilt. It only
+ * selects how new points are recorded: the finished stroke is an ordinary
+ * "pen" stroke at full pressure and constant width, so the saved format does
+ * not change and older engines draw it the same way.
+ */
+inline constexpr const char* kEvenPenToolType = "pen-even";
+
 struct Stroke {
     // Legacy ink precedes legacy overlays; new edits receive a higher order.
     uint64_t layerOrder = 1;

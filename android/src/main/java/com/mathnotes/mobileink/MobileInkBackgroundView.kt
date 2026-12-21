@@ -20,7 +20,8 @@ import kotlin.math.roundToInt
 
 /**
  * Paper behind one notebook page: plain, ruled (standard, narrow, compact or
- * custom line count), grid, dotted, graph, or one page of a PDF. Mirrors the
+ * custom line count), grid, dotted, graph (standard or a set number of squares
+ * across, see PaperPattern), or one page of a PDF. Mirrors the
  * iOS MobileInkBackgroundView so the same notebook looks the same on both.
  *
  * Patterns are drawn directly in dp, like the iOS view draws in points. A PDF
@@ -34,9 +35,12 @@ class MobileInkBackgroundView(context: Context) : View(context) {
         set(value) {
             if (field == value) return
             field = value
+            sizedPattern = PaperPattern.parse(value)
             invalidate()
             refreshPdf()
         }
+
+    private var sizedPattern: PaperPattern? = null
 
     var pdfBackgroundUri: String? = null
         set(value) {
@@ -127,6 +131,7 @@ class MobileInkBackgroundView(context: Context) : View(context) {
             backgroundType == "grid" -> drawGrid(canvas, w, h)
             backgroundType == "dotted" -> drawDotted(canvas, w, h)
             backgroundType == "graph" -> drawGraph(canvas, w, h)
+            else -> sizedPattern?.draw(canvas, linePaint, w, h, singlePageHeight(w, h), isDark)
         }
         canvas.restore()
     }

@@ -32,6 +32,7 @@ import {
   supportsInkDisplayAppearance,
   supportsHoldToShapeProp,
   supportsSelectionToolbarHiddenProp,
+  supportsMultiFingerTapsProp,
   supportsSmoothingLevelProp,
   supportsSelectionConfinementProp,
   supportsViewportMotionProp,
@@ -132,6 +133,22 @@ export const NativeInkCanvas = forwardRef<
           else resolve(order);
         });
       });
+    },
+
+    getHistoryState: async () => {
+      const node = findNodeHandle(nativeRef.current);
+      if (!node) return { canUndo: false, canRedo: false };
+      if (Platform.OS === 'android' && MobileInkModule?.canUndo && MobileInkModule?.canRedo) {
+        const [canUndo, canRedo] = await Promise.all([MobileInkModule.canUndo(node), MobileInkModule.canRedo(node)]);
+        return { canUndo, canRedo };
+      }
+      if (Platform.OS === 'ios' && MobileInkCanvasViewManager?.getHistoryState) {
+        return new Promise(resolve => {
+          MobileInkCanvasViewManager.getHistoryState(node, (canUndo: boolean, canRedo: boolean) => resolve({ canUndo, canRedo }));
+        });
+      }
+      // An older binary cannot say; undo and redo are harmless when empty.
+      return { canUndo: true, canRedo: true };
     },
 
     undo: () => {
@@ -646,6 +663,7 @@ export const NativeInkCanvas = forwardRef<
     ...(supportsHoldToShapeProp ? { holdToShapeEnabled: props.holdToShapeEnabled ?? true } : {}),
     ...(supportsSelectionToolbarHiddenProp && props.selectionToolbarHidden !== undefined
       ? { selectionToolbarHidden: props.selectionToolbarHidden } : {}),
+    ...(supportsMultiFingerTapsProp ? { multiFingerTapsEnabled: props.multiFingerTapsEnabled ?? false } : {}),
     ...(supportsSmoothingLevelProp ? { smoothingLevel: props.smoothingLevel ?? 'low' } : {}),
     ...(supportsSelectionConfinementProp ? { selectionConfinement: props.selectionConfinement ?? 'none',
       selectionConfinementPageCount: props.selectionConfinementPageCount ?? 1,

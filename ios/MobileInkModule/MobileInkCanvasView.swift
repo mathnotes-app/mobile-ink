@@ -405,6 +405,23 @@ class MobileInkCanvasView: MTKView {
     // Store pending tool settings to apply when engine is ready
     private var pendingTool: String = "pen"
     private var activeStrokeTool: String?
+
+    /// Drops a finger stroke that has barely begun when a second finger lands,
+    /// so multi-finger taps leave no ink in finger-drawing mode. Off by default.
+    var multiFingerTapsEnabled = false {
+        didSet { fingerObserver.isEnabled = multiFingerTapsEnabled }
+    }
+    private lazy var fingerObserver: MobileInkFingerObserver = {
+        let observer = MobileInkFingerObserver { [weak self] in self?.discardFreshFingerStroke() }
+        observer.isEnabled = false
+        addGestureRecognizer(observer)
+        return observer
+    }()
+    private var strokeTouch: (touch: UITouch, start: CGPoint, time: TimeInterval)?
+    /// The touch that belongs to a multi-finger tap rather than to a stroke.
+    private var ignoredTouch: UITouch?
+    private static let freshStrokeDuration: TimeInterval = 0.2
+    private static let freshStrokeDistance: CGFloat = 12
     var holdToShapeEnabled = true {
         didSet {
             if !holdToShapeEnabled { cancelHoldToShapePreview() }
@@ -1100,8 +1117,31 @@ class MobileInkCanvasView: MTKView {
         return false
     }
 
+    private func discardFreshFingerStroke() {
+        guard multiFingerTapsEnabled, activeStrokeTool != nil, let engine = drawingEngine,
+              let (touch, start, time) = strokeTouch, touch.type != .pencil else { return }
+        let location = touch.location(in: nil)
+        guard ProcessInfo.processInfo.systemUptime - time < Self.freshStrokeDuration,
+              hypot(location.x - start.x, location.y - start.y) < Self.freshStrokeDistance else { return }
+        ignoredTouch = touch
+        strokeTouch = nil
+        activeStrokeTool = nil
+        cancelHoldToShapePreview()
+        isHoldToShapeStrokeActive = false
+        currentTouchLocation = nil
+        updateEraserCursor(at: nil, width: pendingWidth)
+        cancelInkStroke(engine)
+        requestDisplay()
+        onDrawingChange?(["strokeDiscarded": true])
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let engine = drawingEngine, let touch = touches.first else { return }
+        ignoredTouch = nil
+        if multiFingerTapsEnabled, touch.type != .pencil, fingerObserver.fingerCount >= 2 {
+            ignoredTouch = touch
+            return
+        }
 
         let location = touch.location(in: superview ?? self)
         let scaledX = Float(location.x * scaleX)
@@ -1162,7 +1202,9 @@ class MobileInkCanvasView: MTKView {
             requestDisplay()
         } else {
             // Normal drawing mode
-            activeStrokeTool = pendingTool
+            // An even-width pen is still the pen to everything outside the engine.
+            activeStrokeTool = Self.isPen(pendingTool) ? "pen" : pendingTool
+            strokeTouch = multiFingerTapsEnabled ? (touch, touch.location(in: nil), touch.timestamp) : nil
             let pressure = normalizedPressure(for: touch)
             let (azimuth, altitude) = extractAzimuthAndAltitude(for: touch)
             let isPencilInput = PencilStrokeInputNormalizer.isPencil(touch)
@@ -1177,6 +1219,7 @@ class MobileInkCanvasView: MTKView {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let engine = drawingEngine, let touch = touches.first else { return }
+        if touch === ignoredTouch { return }
 
         // Don't process touches when in text mode
         if isTextMode {
@@ -1270,6 +1313,11 @@ class MobileInkCanvasView: MTKView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let engine = drawingEngine, let touch = touches.first else { return }
+        strokeTouch = nil
+        if touch === ignoredTouch {
+            ignoredTouch = nil
+            return
+        }
         defer { if viewportMotionActive && activeStrokeTool == nil { scheduleZoomPreparation() } }
 
         // Don't process touches when in text mode
@@ -1357,6 +1405,11 @@ class MobileInkCanvasView: MTKView {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let engine = drawingEngine, let touch = touches.first else { return }
+        strokeTouch = nil
+        if touch === ignoredTouch {
+            ignoredTouch = nil
+            return
+        }
         defer { if viewportMotionActive && activeStrokeTool == nil { scheduleZoomPreparation() } }
         let cancelledTool = activeStrokeTool
         activeStrokeTool = nil
@@ -2480,10 +2533,14 @@ extension MobileInkCanvasView {
   private func canPreviewHoldToShape() -> Bool {
     holdToShapeEnabled && !isSelectionMode
       && !isTextMode
-      && (pendingTool == "pen"
+      && (Self.isPen(pendingTool)
         || pendingTool == "pencil"
         || pendingTool == "marker"
         || pendingTool == "calligraphy")
+  }
+
+  static func isPen(_ tool: String) -> Bool {
+    tool == "pen" || tool == "pen-even"
   }
 
   func currentUptimeTimestampMillis() -> Int64 {

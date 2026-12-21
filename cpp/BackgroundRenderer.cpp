@@ -1,5 +1,6 @@
 #include "BackgroundRenderer.h"
 #include <include/core/SkPaint.h>
+#include <include/core/SkPath.h>
 #include <algorithm>
 #include <cmath>
 
@@ -10,6 +11,7 @@ const SkColor BackgroundRenderer::LIGHT_BG_COLOR = SK_ColorWHITE;
 const SkColor BackgroundRenderer::LIGHT_LINE_COLOR = SkColorSetRGB(224, 224, 224);      // #E0E0E0
 const SkColor BackgroundRenderer::LIGHT_MINOR_GRID_COLOR = SkColorSetRGB(240, 240, 240); // #F0F0F0
 const SkColor BackgroundRenderer::LIGHT_MAJOR_GRID_COLOR = SkColorSetRGB(204, 204, 204); // #CCCCCC
+const SkColor BackgroundRenderer::LIGHT_DOT_COLOR = SkColorSetRGB(184, 184, 184);        // #B8B8B8
 
 namespace {
 
@@ -114,6 +116,8 @@ void BackgroundRenderer::drawBackground(
         drawDottedBackground(canvas, w, h, verticalPatternOffset);
     } else if (backgroundType == "graph") {
         drawGraphBackground(canvas, w, h, verticalPatternOffset);
+    } else if (const auto pattern = PaperPattern::parse(backgroundType); pattern.kind != PaperPattern::Kind::None) {
+        drawSizedPattern(canvas, pattern, w, h, verticalPatternOffset);
     }
     // "plain" or any other type - just white background, already cleared
 }
@@ -248,6 +252,78 @@ void BackgroundRenderer::drawGraphBackground(
     for (float y = majorStartY; y <= h; y += majorSpacing) {
         canvas->drawLine(0, y, w, y, majorPaint);
     }
+}
+
+void BackgroundRenderer::drawSizedPattern(
+    SkCanvas* canvas,
+    const PaperPattern& pattern,
+    float w,
+    float h,
+    float verticalPatternOffset
+) {
+    if (w <= 0.0f || h <= 0.0f) return;
+    const float cell = w / pattern.across;
+    // Line widths are authored for the 820-unit page and follow its scale.
+    const float unit = w / 820.0f;
+    const float pageHeight = resolveSinglePageHeight(w, h);
+    const float down = pageHeight / cell;
+    const bool dotted = pattern.kind == PaperPattern::Kind::Dotted;
+    const bool graph = pattern.kind == PaperPattern::Kind::Graph;
+    const auto axisFor = [&](float cells) {
+        return dotted ? PaperAxis::dots(cells) : graph ? PaperAxis::graph(cells) : PaperAxis::lines(cells);
+    };
+    const PaperAxis columns = axisFor(pattern.across);
+    const PaperAxis rows = axisFor(down);
+    const float dotRadius = std::min(4.0f * unit, cell * 0.055f);
+
+    SkPath minor;
+    SkPath major;
+    const int firstPage = static_cast<int>(std::floor(verticalPatternOffset / pageHeight));
+    for (int page = firstPage; page * pageHeight - verticalPatternOffset < h; ++page) {
+        const float top = page * pageHeight - verticalPatternOffset;
+        for (int row = 0; row < rows.count; ++row) {
+            const float y = top + (rows.first + row) * cell;
+            if (y < -dotRadius || y > h + dotRadius) continue;
+            if (dotted) {
+                for (int column = 0; column < columns.count; ++column) {
+                    // A round-capped speck is a dot, and keeps exported PDFs
+                    // small: a page of real circles is thousands of curves.
+                    const float x = (columns.first + column) * cell;
+                    minor.moveTo(x, y);
+                    minor.lineTo(x + 0.01f * unit, y);
+                }
+            } else {
+                SkPath& path = graph && rows.isMajor(row) ? major : minor;
+                path.moveTo(0, y);
+                path.lineTo(w, y);
+            }
+        }
+    }
+    if (!dotted) {
+        for (int column = 0; column < columns.count; ++column) {
+            const float x = (columns.first + column) * cell;
+            SkPath& path = graph && columns.isMajor(column) ? major : minor;
+            path.moveTo(x, 0);
+            path.lineTo(x, h);
+        }
+    }
+
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setStyle(SkPaint::kStroke_Style);
+    if (dotted) {
+        paint.setColor(LIGHT_DOT_COLOR);
+        paint.setStrokeCap(SkPaint::kRound_Cap);
+        paint.setStrokeWidth(dotRadius * 2.0f);
+        canvas->drawPath(minor, paint);
+        return;
+    }
+    paint.setColor(LIGHT_LINE_COLOR);
+    paint.setStrokeWidth((graph ? 0.75f : 1.0f) * unit);
+    canvas->drawPath(minor, paint);
+    paint.setColor(LIGHT_MAJOR_GRID_COLOR);
+    paint.setStrokeWidth(unit);
+    canvas->drawPath(major, paint);
 }
 
 void BackgroundRenderer::drawPdfBackground(SkCanvas* canvas, float w, const sk_sp<SkImage>& image) {

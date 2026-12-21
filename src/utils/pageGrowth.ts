@@ -3,13 +3,14 @@ import type { NotebookPage } from "../types";
 
 export const BLANK_PAGE_PAYLOAD = '{"pages":{}}';
 
-export const createBlankPage = (pageIndex: number): NotebookPage => ({
+export const createBlankPage = (pageIndex: number, paperType?: string): NotebookPage => ({
   id: `page-${pageIndex + 1}-${Date.now().toString(36)}-${Math.random()
     .toString(36)
     .slice(2, 8)}`,
   title: `Page ${pageIndex + 1}`,
   data: BLANK_PAGE_PAYLOAD,
   rotation: 0,
+  ...(paperType === undefined ? {} : { paperType }),
 });
 
 export const isBlankPagePayload = (data?: string) => {

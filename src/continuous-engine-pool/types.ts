@@ -23,6 +23,8 @@ export type ContinuousEnginePoolToolState = {
   eraserMode: string;
   /** Highlighter nib; ignored by other tools. Defaults to "round". */
   tip?: InkHighlighterTip;
+  /** Pen only: constant width and opacity whatever the pressure or tilt. Defaults to false. */
+  evenWidth?: boolean;
 };
 
 export type ContinuousEnginePoolSlotRef = {

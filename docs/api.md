@@ -18,7 +18,7 @@ High-level continuous notebook component.
 
 ### Props
 
-- `toolState`: current tool, width, color, and eraser mode. An optional `tip` (`'round'` or `'chisel'`) selects the highlighter nib; it defaults to `'round'` and other tools ignore it. Chisel strokes are stored with the tool type `highlighter-chisel`, so each stroke keeps its nib and existing notebooks stay round.
+- `toolState`: current tool, width, color, and eraser mode. An optional `tip` (`'round'` or `'chisel'`) selects the highlighter nib; it defaults to `'round'` and other tools ignore it. Chisel strokes are stored with the tool type `highlighter-chisel`, so each stroke keeps its nib and existing notebooks stay round. An optional `evenWidth` (default `false`) makes the pen ignore pressure and tilt; its strokes are stored as ordinary `pen` strokes of constant width and opacity.
 - `fingerDrawingEnabled`: when `false`, Apple Pencil draws and fingers navigate. When `true`, a finger can draw and navigation uses two-finger gestures.
 - `backgroundType`: generic page background, for example `plain`, `grid`, `lined`, `dotted`, `graph`, or `pdf`.
 - `pdfBackgroundBaseUri`: base URI used when `backgroundType="pdf"`.
@@ -31,6 +31,8 @@ High-level continuous notebook component.
 - `doubleTapZoomEnabled`: when `true`, a finger double tap returns to fit when zoomed and otherwise zooms in by `doubleTapZoomFactor` (default `2`) centered on the tap. It never fires for Apple Pencil, during ink input, on blocked overlay regions, or in finger-drawing mode. Content taps then wait for the double-tap window (about 260 ms).
 - `fitPageToWidth`: when `true`, a landscape viewport wider than the page fits the page width on first layout and rotation, and stays fitted when only its width changes while at fit (Split View, Stage Manager, a side pane opening or closing); a viewport zoomed away from fit keeps its scale. `scrollToPage` keeps the current zoom. Defaults to `false`.
 - `onPullPage()`: called when the user drags deliberately past the end of the last page, or swipes past the last page in horizontal mode, to ask for another page. `ContinuousDocumentCanvas` stops appending a page automatically after drawing on the last page when this is provided.
+- `pageBackgroundType(page, index)`: background of one page (`ContinuousDocumentCanvas` only), usually derived from `page.paperType`, a host-defined string kept with the page. Defaults to `backgroundType` for every page. Keep the function stable between renders.
+- `onMultiFingerDoubleTap(fingers)`: two or three fingers double tapped the document (`ContinuousDocumentCanvas` only). It never fires for a pinch, a scroll, a page turn, resting fingers or while a stylus is writing, and adds no delay to other gestures. In finger-drawing mode the taps leave no ink. Off when omitted.
 - `annotationsHidden`: when `true` (`ContinuousDocumentCanvas` only), only the page paper or PDF page shows. Ink, images, text and the host `overlay` are hidden, and every editing input is ignored: Pencil and finger drawing, content taps, overlay touch exclusion, Pencil double-tap and pull-to-add-page. Pan, zoom, double-tap zoom and page turns keep working, in both page directions. The document data, autosave and export are unchanged. Defaults to `false`.
 - `showPageLabels`: whether the generic example-style page number labels render.
 - `overlay`: optional app-owned React content rendered inside the UI-thread
@@ -76,7 +78,7 @@ These `ContinuousDocumentCanvas` additions are opt-in; without them the canvas b
 - `copySelection()`, `pasteSelection()`, `deleteSelection()`: the built-in bar's actions. Copy uses the engine clipboard, which only `pasteSelection` reads.
 - `getSelectionImage({ scale?, padding?, background? })`: renders only the selected strokes, in authored colors (never the dark-paper presentation), to `{ uri, x, y, width, height }`: a `data:image/png;base64` URI and the rect it covers in document points (y from the top of the first page). `scale` is output pixels per point (default `2`, at most `8`; images are capped at 4096 px per side), `padding` adds points of margin, and `background` is `"transparent"` (default) or `"#RRGGBB"`. Resolves `null` without a selection.
 
-`addPage()` moves to the existing trailing blank page. It does not create arbitrary blank pages, because the continuous notebook invariant is exactly one blank page after the last content page.
+`addPage()` moves to the existing trailing blank page. It does not create arbitrary blank pages, because the continuous notebook invariant is exactly one blank page after the last content page. In `ContinuousDocumentCanvas`, `addPage({ force, paperType })` can append any page: a new page takes the paper of the last one, a `paperType` string sets another, and `null` means the document's own background.
 
 ## `NativeInkCanvas`
 
@@ -101,7 +103,7 @@ Reusable viewport with the MathNotes gesture behavior: focal-point pinch zoom, m
 
 Use it when your app wants the production viewport without `InfiniteInkCanvas`'s page model.
 
-Opt-in props: `pageDirection`, `pageHeight`, `pageCount`, `onPageIndexChange` and `pageBackdropColor` for horizontal paging of vertically stacked pages; `doubleTapZoomEnabled` and `doubleTapZoomFactor`; `fitContentToWidth`; and `onPullPage`. Ref methods `zoomTo`, `getFitScale`, `getPageIndex` and `setInkInputActive` complement `setTransform`, which accepts an optional `pageIndex` in horizontal paging.
+Opt-in props: `pageDirection`, `pageHeight`, `pageCount`, `onPageIndexChange` and `pageBackdropColor` for horizontal paging of vertically stacked pages; `doubleTapZoomEnabled` and `doubleTapZoomFactor`; `fitContentToWidth`; `onPullPage`; and `onMultiFingerDoubleTap`. Ref methods `zoomTo`, `getFitScale`, `getPageIndex` and `setInkInputActive` complement `setTransform`, which accepts an optional `pageIndex` in horizontal paging.
 
 ## `ContinuousEnginePool`
 
