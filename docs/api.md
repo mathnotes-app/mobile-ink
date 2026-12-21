@@ -33,6 +33,7 @@ High-level continuous notebook component.
 - `onPullPage()`: called when the user drags deliberately past the end of the last page, or swipes past the last page in horizontal mode, to ask for another page. `ContinuousDocumentCanvas` stops appending a page automatically after drawing on the last page when this is provided.
 - `annotationsHidden`: when `true` (`ContinuousDocumentCanvas` only), only the page paper or PDF page shows. Ink, images, text and the host `overlay` are hidden, and every editing input is ignored: Pencil and finger drawing, content taps, overlay touch exclusion, Pencil double-tap and pull-to-add-page. Pan, zoom, double-tap zoom and page turns keep working, in both page directions. The document data, autosave and export are unchanged. Defaults to `false`.
 - `showPageLabels`: whether the generic example-style page number labels render.
+- `windowPageBreaks` (`ContinuousDocumentCanvas`): when `true`, page dividers mount only near the visible page instead of one native view per page. The range covers the whole window at `minScale` plus four pages each way. Defaults to `false`.
 - `overlay`: optional app-owned React content rendered inside the UI-thread
   transformed viewport. Use this for images, text boxes, or other overlays
   that must stay synchronized with ink during panning and zooming.
