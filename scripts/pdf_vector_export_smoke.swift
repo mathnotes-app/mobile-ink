@@ -50,6 +50,9 @@ struct PdfExportSmoke {
     // A4 page grows the sheet around it so margin ink is never clipped.
     try writer.append(["width": 1640, "height": 2320, "density": 2, "pdfPage": 2, "sheet": "source", "layers": []])
     try writer.append(["width": 1640, "height": 2122, "density": 2, "pdfPage": 2, "sheet": "source", "layers": []])
+    // Sized paper is vector too; dots are specks with round caps.
+    try writer.append(["width": 1640, "height": 2320, "density": 2, "paper": "dotted-42",
+                       "sheet": ["width": 595.28, "height": 841.89], "layers": []])
     for invalid: Any in [["width": 0, "height": 792], ["width": 612, "height": 99999], "letter"] {
       do {
         try writer.append(["width": 612, "height": 792, "density": 2, "paper": "plain", "sheet": invalid, "layers": []])
@@ -62,7 +65,7 @@ struct PdfExportSmoke {
     } catch MobileInkPdfError.invalidPage {}
     let output = try writer.finish()
     let pdf = CGPDFDocument(output as CFURL)!
-    precondition(pdf.numberOfPages == 6)
+    precondition(pdf.numberOfPages == 7)
     func mediaBox(_ number: Int) -> CGRect { pdf.page(at: number)!.getBoxRect(.mediaBox) }
     func near(_ value: CGFloat, _ expected: CGFloat) -> Bool { abs(value - expected) < 0.01 }
     precondition(near(mediaBox(1).width, 612) && near(mediaBox(1).height, 792), "default sheet stays US Letter")
@@ -71,6 +74,21 @@ struct PdfExportSmoke {
     precondition(near(mediaBox(5).width, 595.28) && near(mediaBox(5).height, 841.89), "source page keeps A4: \(mediaBox(5))")
     let grown = mediaBox(6)
     precondition(near(grown.height, 841.89) && grown.width > 595.28 + 20, "source sheet grows around a differently shaped canvas: \(grown)")
+    let dots = CGContext(data: nil, width: 1640, height: 2320, bitsPerComponent: 8, bytesPerRow: 1640,
+                         space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+    dots.setFillColor(gray: 1, alpha: 1)
+    dots.fill(CGRect(x: 0, y: 0, width: 1640, height: 2320))
+    dots.scaleBy(x: 1640 / 595.28, y: 2320 / 841.89)
+    dots.drawPDFPage(pdf.page(at: 7)!)
+    let dotPixels = dots.data!.assumingMemoryBound(to: UInt8.self)
+    let firstRow = Int((0.7 * 1640 / 42).rounded())  // A4 is 59.4 squares tall: 0.7 above and below.
+    var dotCount = 0, inDot = false
+    for x in 0..<1640 {
+      let ink = dotPixels[firstRow * 1640 + x] < 215
+      if ink && !inDot { dotCount += 1 }
+      inDot = ink
+    }
+    precondition(dotCount == 42, "dotted paper exports \(dotCount) of 42 dots in its first row")
     let page = pdf.page(at: 1)!
     let rendered = CGContext(data: nil, width: 612, height: 792, bitsPerComponent: 8, bytesPerRow: 4 * 612,
                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!

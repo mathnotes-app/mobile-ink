@@ -123,6 +123,8 @@ export type NotebookPage = {
   insertedElements?: InsertedElement[];
   pdfPageNumber?: number;
   pageType?: string;
+  /** Host-defined paper of this page; missing means the document's background. */
+  paperType?: string;
   graphState?: unknown;
 };
 

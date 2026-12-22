@@ -2,7 +2,7 @@ import type { ZoomableInkViewportProps } from './types';
 
 export type ViewportCallbacks = Pick<ZoomableInkViewportProps,
   'onZoomChange' | 'onGestureStateChange' | 'onMotionStateChange' | 'onTransformChange' | 'onContentTap' |
-  'onPageIndexChange' | 'onPullPage'> & {
+  'onPageIndexChange' | 'onPullPage' | 'onMultiFingerDoubleTap'> & {
   /** Internal: animates the viewport to a double-tap zoom target. */
   applyZoomTarget?: (scale: number, translateX: number, translateY: number) => void;
 };
@@ -25,6 +25,7 @@ export function createViewportCallbacks() {
     }),
     notifyPageIndexChange: (pageIndex: number) => current?.onPageIndexChange?.(pageIndex),
     notifyPullPage: () => current?.onPullPage?.(),
+    notifyMultiFingerDoubleTap: (fingers: number) => current?.onMultiFingerDoubleTap?.(fingers === 3 ? 3 : 2),
     notifyZoomTarget: (scale: number, translateX: number, translateY: number) =>
       current?.applyZoomTarget?.(scale, translateX, translateY),
   };

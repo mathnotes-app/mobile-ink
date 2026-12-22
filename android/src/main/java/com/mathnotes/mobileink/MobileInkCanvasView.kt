@@ -127,6 +127,14 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     // Pointer that owns the current stroke; see onTouchEvent.
     private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
 
+    /**
+     * Drops a finger stroke that has barely begun when a second finger lands,
+     * so multi-finger taps leave no ink in finger-drawing mode.
+     */
+    var multiFingerTapsEnabled: Boolean = false
+    private var strokeDownX = 0f
+    private var strokeDownY = 0f
+
     // Eraser cursor state (for pixel eraser)
     private var eraserCursorX: Float = 0f
     private var eraserCursorY: Float = 0f
@@ -737,8 +745,10 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
         }
     }
 
+    private fun isPen(tool: String): Boolean = tool == "pen" || tool == "pen-even"
+
     private fun canPreviewHoldToShape(): Boolean {
-        return holdToShapeEnabled && (currentToolType == "pen" ||
+        return holdToShapeEnabled && (isPen(currentToolType) ||
             currentToolType == "pencil" ||
             currentToolType == "marker" ||
             currentToolType == "calligraphy")
@@ -910,7 +920,10 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 val index = event.actionIndex
-                if (!isStylusPointer(event, index)) return true
+                if (!isStylusPointer(event, index)) {
+                    discardFreshFingerStroke(event)
+                    return true
+                }
                 val ownerIndex = event.findPointerIndex(activePointerId)
                 if (ownerIndex >= 0) {
                     // Only a finger stroke is replaced, never a stylus stroke or a selection move.
@@ -941,6 +954,18 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
             }
         }
         return true
+    }
+
+    private fun discardFreshFingerStroke(event: MotionEvent) {
+        val ownerIndex = event.findPointerIndex(activePointerId)
+        if (!multiFingerTapsEnabled || activeStrokeTool == null || ownerIndex < 0 ||
+            isStylusPointer(event, ownerIndex) || isMovingSelection || isTransformingSelection ||
+            event.eventTime - event.downTime >= FRESH_STROKE_MS ||
+            kotlin.math.hypot(event.getX(ownerIndex) - strokeDownX, event.getY(ownerIndex) - strokeDownY) >=
+            FRESH_STROKE_DISTANCE_DP * resources.displayMetrics.density) return
+        handleStrokePointer(event, ownerIndex, MotionEvent.ACTION_CANCEL, discard = true)
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        sendEvent("onDrawingChange", Arguments.createMap().apply { putBoolean("strokeDiscarded", true) })
     }
 
     private fun isStylusPointer(event: MotionEvent, index: Int): Boolean {
@@ -994,7 +1019,10 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
 
         when (action) {
             MotionEvent.ACTION_DOWN -> {
-                activeStrokeTool = currentToolType
+                // An even-width pen is still the pen to everything outside the engine.
+                activeStrokeTool = if (isPen(currentToolType)) "pen" else currentToolType
+                strokeDownX = x
+                strokeDownY = y
                 // For select tool, check if tapping inside existing selection to move it
                 if (currentToolType == "select" && drawingEngine != 0L) {
                     val selectionCount = getSelectionCount()
@@ -1712,6 +1740,8 @@ class MobileInkCanvasView(context: Context) : TextureView(context), TextureView.
     companion object {
         private const val PENDING_LOAD_TIMEOUT_MS = 15_000L
         private const val SNAPSHOT_CLAIMED = -1L
+        private const val FRESH_STROKE_MS = 200L
+        private const val FRESH_STROKE_DISTANCE_DP = 12f
         private var libraryLoaded = false
 
         @Synchronized

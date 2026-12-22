@@ -4,6 +4,7 @@
 #include <include/core/SkCanvas.h>
 #include <include/core/SkImage.h>
 #include <include/core/SkColor.h>
+#include "PaperPattern.h"
 
 namespace nativedrawing {
 
@@ -17,6 +18,7 @@ namespace nativedrawing {
  * - Grid paper (horizontal + vertical lines)
  * - Dotted paper (dot pattern)
  * - Graph paper (minor + major grid)
+ * - Sized grid, dotted and graph paper (see PaperPattern)
  * - PDF background (pre-rendered image)
  */
 class BackgroundRenderer {
@@ -46,12 +48,14 @@ private:
     static const SkColor LIGHT_LINE_COLOR;
     static const SkColor LIGHT_MINOR_GRID_COLOR;
     static const SkColor LIGHT_MAJOR_GRID_COLOR;
+    static const SkColor LIGHT_DOT_COLOR;
 
     // Individual pattern renderers
     void drawLinedBackground(SkCanvas* canvas, float w, float h, float verticalPatternOffset, float targetSpacing);
     void drawGridBackground(SkCanvas* canvas, float w, float h, float verticalPatternOffset);
     void drawDottedBackground(SkCanvas* canvas, float w, float h, float verticalPatternOffset);
     void drawGraphBackground(SkCanvas* canvas, float w, float h, float verticalPatternOffset);
+    void drawSizedPattern(SkCanvas* canvas, const PaperPattern& pattern, float w, float h, float verticalPatternOffset);
     void drawPdfBackground(SkCanvas* canvas, float w, const sk_sp<SkImage>& image);
 };
 

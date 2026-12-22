@@ -159,7 +159,7 @@ export const PooledCanvasSlot = memo(forwardRef<PooledCanvasSlotHandle, PooledCa
 
     const applyToolState = useCallback((toolState: ContinuousEnginePoolToolState) => {
       canvasRef.current?.setTool(
-        nativeToolType(toolState.toolType, toolState.tip),
+        nativeToolType(toolState.toolType, toolState.tip, toolState.evenWidth),
         toolState.width,
         toolState.color,
         toolState.eraserMode,

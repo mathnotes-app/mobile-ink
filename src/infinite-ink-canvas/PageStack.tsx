@@ -15,6 +15,8 @@ export type PageBackgroundsProps = {
   pageWidth: number;
   pageHeight: number;
   backgroundType: string;
+  /** Background of one page; defaults to `backgroundType` for every page. */
+  pageBackgroundType?: (page: NotebookPage, pageIndex: number) => string;
   pdfBackgroundBaseUri?: string;
   showPageLabels: boolean;
   visiblePageIndex: number;
@@ -24,7 +26,8 @@ export const PageBackgrounds = memo(function PageBackgrounds({
   pages,
   pageWidth,
   pageHeight,
-  backgroundType,
+  backgroundType: documentBackgroundType,
+  pageBackgroundType,
   pdfBackgroundBaseUri,
   showPageLabels,
   visiblePageIndex,
@@ -51,6 +54,7 @@ export const PageBackgrounds = memo(function PageBackgrounds({
     <>
       <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: INK_PAPER_COLORS[displayAppearance] }]} />
       {renderedPages.map(({ page, pageIndex }) => {
+        const backgroundType = pageBackgroundType?.(page, pageIndex) ?? documentBackgroundType;
         const pdfBackgroundUri = backgroundType === "pdf" && pdfBackgroundBaseUri
           ? `${pdfBackgroundBaseUri}#page=${page.pdfPageNumber || pageIndex + 1}`
           : undefined;

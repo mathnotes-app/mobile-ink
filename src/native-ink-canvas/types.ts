@@ -11,7 +11,7 @@ export type NativeSelectionConfinement = "none" | "canvas" | "page";
 
 export interface NativeInkCanvasProps {
   style?: ViewStyle;
-  onDrawingChange?: (event?: NativeSyntheticEvent<{ historyAction?: "undo" | "redo"; externalEdit?: { payload: string }; completedStrokeTool?: string }>) => void;
+  onDrawingChange?: (event?: NativeSyntheticEvent<{ historyAction?: "undo" | "redo"; externalEdit?: { payload: string }; completedStrokeTool?: string; strokeDiscarded?: boolean }>) => void;
   onDrawingBegin?: (event: NativeSyntheticEvent<{ x: number; y: number }>) => void;
   onSelectionChange?: (event: { nativeEvent: { count: number; bounds?: NativeSelectionBounds | null } }) => void;
   onCanvasReady?: () => void;
@@ -41,6 +41,11 @@ export interface NativeInkCanvasProps {
   drawingPolicy?: "default" | "anyinput" | "pencilonly";
   /** iOS only: hide the built-in Copy/Paste/Delete bar so the host can draw its own. */
   selectionToolbarHidden?: boolean;
+  /**
+   * Drop a finger stroke that has barely begun when a second finger lands, so
+   * two- and three-finger taps leave no ink. Defaults to false.
+   */
+  multiFingerTapsEnabled?: boolean;
   /** Whether holding a stroke converts it to a recognized shape. Defaults to true. */
   holdToShapeEnabled?: boolean;
   /** Live ink stabilization; defaults to "low", the historical filter. */
@@ -74,6 +79,8 @@ export interface NativeInkCanvasRef {
   /** Records an opaque overlay patch in the same bounded history as ink. */
   recordExternalEdit: (before: string, after: string) => Promise<boolean>;
   reserveLayerOrder: () => Promise<number>;
+  /** Whether undo and redo have anything to act on, external edits included. */
+  getHistoryState: () => Promise<{ canUndo: boolean; canRedo: boolean }>;
   undo: () => void;
   redo: () => void;
   setTool: (toolType: string, width: number, color: string, eraserMode?: string) => void;

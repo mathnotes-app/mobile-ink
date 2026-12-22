@@ -60,6 +60,11 @@ class MobileInkCanvasViewManager(private val reactContext: ReactApplicationConte
         view.holdToShapeEnabled = enabled
     }
 
+    @ReactProp(name = "multiFingerTapsEnabled", defaultBoolean = false)
+    fun setMultiFingerTapsEnabled(view: MobileInkCanvasView, enabled: Boolean) {
+        view.multiFingerTapsEnabled = enabled
+    }
+
     @ReactProp(name = "smoothingLevel")
     fun setSmoothingLevel(view: MobileInkCanvasView, level: String?) {
         view.smoothingLevel = level ?: "low"

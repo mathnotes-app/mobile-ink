@@ -32,6 +32,9 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
   @objc var holdToShapeEnabled: Bool = true {
     didSet { drawingView?.holdToShapeEnabled = holdToShapeEnabled }
   }
+  @objc var multiFingerTapsEnabled: Bool = false {
+    didSet { drawingView?.multiFingerTapsEnabled = multiFingerTapsEnabled }
+  }
   @objc var selectionToolbarHidden: Bool = false {
     didSet { drawingView?.selectionToolbarHidden = selectionToolbarHidden }
   }
@@ -175,6 +178,7 @@ class DrawingContainerView: UIView, UIPencilInteractionDelegate {
   func setDrawingView(_ view: MobileInkCanvasView) {
     self.drawingView = view
     view.holdToShapeEnabled = holdToShapeEnabled
+    view.multiFingerTapsEnabled = multiFingerTapsEnabled
     view.selectionToolbarHidden = selectionToolbarHidden
     view.smoothingLevel = smoothingLevel as String
     view.selectionConfinement = selectionConfinement as String
@@ -322,6 +326,16 @@ class MobileInkCanvasViewManager: RCTViewManager {
         callback([NSNull()]); return
       }
       callback([NSNumber(value: reserveDocumentLayerOrder(engine))])
+    }
+  }
+
+  @objc func getHistoryState(_ node: NSNumber, callback: @escaping RCTResponseSenderBlock) {
+    DispatchQueue.main.async {
+      guard let container = self.bridge.uiManager.view(forReactTag: node),
+            let view = self.findDrawingView(container), let engine = view.drawingEngine else {
+        callback([false, false]); return
+      }
+      callback([canUndo(engine), canRedo(engine)])
     }
   }
 

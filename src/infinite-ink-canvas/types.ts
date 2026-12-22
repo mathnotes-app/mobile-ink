@@ -27,7 +27,11 @@ export type InfiniteInkViewportTransform = {
 export type InfiniteInkCanvasRef = {
   getNotebookData: () => Promise<SerializedNotebookData>;
   loadNotebookData: (data: SerializedNotebookData | string) => Promise<void>;
-  addPage: (options?: { force?: boolean; scroll?: boolean }) => Promise<void>;
+  /**
+   * Appends a page. `ContinuousDocumentCanvas` gives it the paper of the last
+   * page unless `paperType` names another one; null means the document's own.
+   */
+  addPage: (options?: { force?: boolean; scroll?: boolean; paperType?: string | null }) => Promise<void>;
   undo: () => void;
   redo: () => void;
   clearCurrentPage: () => void;

@@ -87,6 +87,7 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       pageBackdropColor = LIGHT_BACKDROP,
       doubleTapZoomEnabled = false,
       doubleTapZoomFactor = DEFAULT_DOUBLE_TAP_ZOOM_FACTOR,
+      onMultiFingerDoubleTap,
     } = props;
     const paged = pageDirection === 'horizontal' && pageHeight > 0 && pageCount > 0;
 
@@ -261,6 +262,7 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       applyZoomTarget,
       doubleTapZoomEnabled,
       doubleTapZoomFactor,
+      onMultiFingerDoubleTap,
       containerWidth,
       containerHeight,
       contentW,

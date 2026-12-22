@@ -27,6 +27,7 @@ export const serializeNotebookData = (pages: NotebookPage[], canvasWidth?: numbe
       insertedElements: p.insertedElements,
       pdfPageNumber: p.pdfPageNumber,
       pageType: p.pageType,
+      paperType: p.paperType,
       graphState: p.graphState,
     })),
     originalCanvasWidth: canvasWidth,

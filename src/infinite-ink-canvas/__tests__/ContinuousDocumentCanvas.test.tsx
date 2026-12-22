@@ -493,3 +493,63 @@ it('keeps moved and pasted selections on the shown page in horizontal paging and
   expect(mockProps.selectionConfinement).toBe('canvas');
   expect(mockProps.selectionConfinementPage).toBe(-1);
 });
+
+describe('multi-finger taps', () => {
+  const tool = { toolType: 'pen' as const, width: 2, color: '#000000', eraserMode: 'pixel' };
+  it('is off unless a host asks for it, and never on while annotations are hidden', async () => {
+    const onTaps = jest.fn();
+    const tree = render(<ContinuousDocumentCanvas initialData={data} toolState={tool} />);
+    await act(async () => {});
+    expect(mockViewportProps.onMultiFingerDoubleTap).toBeUndefined();
+    expect(mockProps.multiFingerTapsEnabled).toBe(false);
+    tree.rerender(<ContinuousDocumentCanvas initialData={data} toolState={tool} onMultiFingerDoubleTap={onTaps} />);
+    expect(mockProps.multiFingerTapsEnabled).toBe(true);
+    act(() => mockViewportProps.onMultiFingerDoubleTap(3));
+    expect(onTaps).toHaveBeenCalledWith(3);
+    tree.rerender(<ContinuousDocumentCanvas initialData={data} toolState={tool} onMultiFingerDoubleTap={onTaps} annotationsHidden />);
+    expect(mockViewportProps.onMultiFingerDoubleTap).toBeUndefined();
+    expect(mockProps.multiFingerTapsEnabled).toBe(false);
+    tree.unmount();
+  });
+  it('adds no page and reports no edit for a finger stroke dropped by a tap', async () => {
+    const onPagesChange = jest.fn(), onDrawingChange = jest.fn(), onStrokeEnd = jest.fn();
+    const tree = render(<ContinuousDocumentCanvas initialData={data} pageHeight={1000} toolState={tool} fingerDrawingEnabled
+      onMultiFingerDoubleTap={jest.fn()} onPagesChange={onPagesChange} onDrawingChange={onDrawingChange} onStrokeEnd={onStrokeEnd} />);
+    await act(async () => {});
+    onPagesChange.mockClear();
+    act(() => mockProps.onDrawingBegin({ nativeEvent: { y: 1500 } }));
+    act(() => mockProps.onDrawingChange({ nativeEvent: { strokeDiscarded: true } }));
+    act(() => mockProps.onDrawingChange({ nativeEvent: { historyAction: 'undo' } }));
+    expect(onPagesChange).not.toHaveBeenCalled();
+    expect(onStrokeEnd).not.toHaveBeenCalled();
+    expect(onDrawingChange).toHaveBeenCalledTimes(1);
+    tree.unmount();
+  });
+});
+
+describe('page paper', () => {
+  it('gives an added page the paper of the last page unless told otherwise', async () => {
+    const { ref, tree } = await setup();
+    let pages: any[] = [];
+    tree.rerender(<ContinuousDocumentCanvas ref={ref} initialData={data} pageHeight={1000} onPagesChange={next => { pages = next; }}
+      toolState={{ toolType: 'pen', width: 2, color: '#000000', eraserMode: 'pixel' }} />);
+    await act(async () => { await ref.current!.addPage({ force: true, scroll: false }); });
+    expect(pages[2]).not.toHaveProperty('paperType');
+    await act(async () => { await ref.current!.addPage({ force: true, scroll: false, paperType: 'grid' }); });
+    await act(async () => { await ref.current!.addPage({ force: true, scroll: false }); });
+    expect(pages.slice(3).map(page => page.paperType)).toEqual(['grid', 'grid']);
+    // A page added by writing on the last one matches it too.
+    act(() => mockProps.onDrawingBegin({ nativeEvent: { y: 4500 } }));
+    act(() => mockProps.onDrawingChange({ nativeEvent: { completedStrokeTool: 'pen' } }));
+    expect(pages[5].paperType).toBe('grid');
+    await act(async () => { await ref.current!.addPage({ force: true, scroll: false, paperType: null }); });
+    expect(pages[6]).not.toHaveProperty('paperType');
+    tree.unmount();
+  });
+  it('sends the even-width pen to the engine under its own tool name', async () => {
+    const { ref, tree } = await setup();
+    act(() => ref.current!.setTool({ toolType: 'pen', width: 3, color: '#000000', eraserMode: 'pixel', evenWidth: true }));
+    expect(mockSetTool).toHaveBeenLastCalledWith('pen-even', 3, '#000000', 'pixel');
+    tree.unmount();
+  });
+});

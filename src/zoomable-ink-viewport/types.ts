@@ -133,6 +133,13 @@ export interface ZoomableInkViewportProps {
   doubleTapZoomEnabled?: boolean;
   /** Magnification relative to fit for a double tap at fit. Defaults to 2. */
   doubleTapZoomFactor?: number;
+  /**
+   * Called when two or three fingers double tap the content. The recognizer
+   * only watches, so it never delays or cancels drawing, scrolling, pinching
+   * or the one-finger double tap. It ignores Apple Pencil and stylus contact
+   * and the moments after it, movement, long presses and `blockedTouchRects`.
+   */
+  onMultiFingerDoubleTap?: (fingers: 2 | 3) => void;
   /** Short finger taps reported in untransformed content coordinates. */
   onContentTap?: (event: {
     nativeEvent: {

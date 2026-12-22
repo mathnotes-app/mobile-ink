@@ -31,6 +31,15 @@ describe('serializeNotebookData', () => {
     expect(parsed.pages[0].data).toBe('base64data123');
   });
 
+  it('keeps the paper of a page and writes nothing for pages without one', () => {
+    const result = serializeNotebookData([
+      { id: 'a', title: '', rotation: 0, data: 'x', paperType: 'grid' },
+      { id: 'b', title: '', rotation: 0, data: 'x' },
+    ]);
+    expect(deserializeNotebookData(result).pages[0].paperType).toBe('grid');
+    expect(JSON.parse(result).pages[1]).not.toHaveProperty('paperType');
+  });
+
   it('serializes multi-page notebook preserving all page data', () => {
     const pages: NotebookPage[] = [
       { id: 'page-1', title: 'Page 1', rotation: 0, data: 'page1data' },

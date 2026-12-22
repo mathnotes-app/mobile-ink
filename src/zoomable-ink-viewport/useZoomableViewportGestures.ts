@@ -5,6 +5,7 @@ import {
   cancelAnimation,
   runOnJS,
   useAnimatedReaction,
+  useSharedValue,
   withDecay,
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
@@ -24,6 +25,8 @@ import {
 import { createPageTransition } from "./pageTransition";
 import { STYLUS_POINTER } from "./doubleTapZoomGesture";
 import { createDoubleTapZoomGesture } from "./doubleTapZoomGesture";
+import { initialMultiFingerTapState, type MultiFingerTapState } from "./multiFingerTap";
+import { createMultiFingerTapGesture } from "./multiFingerTapGesture";
 import type {
   TouchExclusionRect,
   ZoomableInkViewportProps,
@@ -49,6 +52,7 @@ type UseZoomableViewportGesturesParams = {
   applyZoomTarget: (scale: number, translateX: number, translateY: number) => void;
   doubleTapZoomEnabled: boolean;
   doubleTapZoomFactor: number;
+  onMultiFingerDoubleTap?: ZoomableInkViewportProps["onMultiFingerDoubleTap"];
   containerWidth: SharedValue<number>;
   containerHeight: SharedValue<number>;
   contentW: SharedValue<number>;
@@ -117,6 +121,7 @@ export const useZoomableViewportGestures = ({
   applyZoomTarget,
   doubleTapZoomEnabled,
   doubleTapZoomFactor,
+  onMultiFingerDoubleTap,
   containerWidth,
   containerHeight,
   contentW,
@@ -160,15 +165,17 @@ export const useZoomableViewportGestures = ({
   const callbacks = useMemo(createViewportCallbacks, []);
   useLayoutEffect(() => {
     callbacks.update({onZoomChange, onGestureStateChange, onMotionStateChange,
-      onTransformChange, onContentTap, onPageIndexChange, onPullPage, applyZoomTarget});
+      onTransformChange, onContentTap, onPageIndexChange, onPullPage, onMultiFingerDoubleTap, applyZoomTarget});
     return () => callbacks.update(null);
   }, [callbacks, onZoomChange, onGestureStateChange, onMotionStateChange,
-    onTransformChange, onContentTap, onPageIndexChange, onPullPage, applyZoomTarget]);
+    onTransformChange, onContentTap, onPageIndexChange, onPullPage, onMultiFingerDoubleTap, applyZoomTarget]);
   const {notifyGestureStart, notifyGestureEnd, notifyMotionChange,
     notifyTransformChange, notifyContentTap, notifyZoomChange,
-    notifyPageIndexChange, notifyPullPage, notifyZoomTarget} = callbacks;
+    notifyPageIndexChange, notifyPullPage, notifyZoomTarget, notifyMultiFingerDoubleTap} = callbacks;
   const contentTapEnabled = !!onContentTap;
   const pullPageEnabled = !!onPullPage;
+  const multiFingerTapEnabled = enabled && !!onMultiFingerDoubleTap;
+  const multiFingerTapState = useSharedValue<MultiFingerTapState>(initialMultiFingerTapState());
 
   const isTouchBlocked = (x: number, y: number): boolean => {
     "worklet";
@@ -754,7 +761,8 @@ export const useZoomableViewportGestures = ({
       .maxDuration(350)
       .onTouchesDown((event, stateManager) => {
         "worklet";
-        if (event.pointerType === STYLUS_POINTER || isPageTransitioning.value) {
+        if (event.pointerType === STYLUS_POINTER || isPageTransitioning.value ||
+            (multiFingerTapEnabled && event.numberOfTouches > 1)) {
           stateManager.fail();
         }
       })
@@ -768,7 +776,7 @@ export const useZoomableViewportGestures = ({
           translateX.value, translateY.value, containerWidth.value, containerHeight.value);
         runOnJS(notifyContentTap)(point.x, point.y);
       });
-  }, [enabled, notifyContentTap, contentTapEnabled, scale, translateX, translateY]);
+  }, [enabled, notifyContentTap, contentTapEnabled, multiFingerTapEnabled, scale, translateX, translateY]);
 
   const doubleTapActive = enabled && doubleTapZoomEnabled && !fingerDrawingEnabled;
   const doubleTapGesture = useMemo(() => createDoubleTapZoomGesture({
@@ -789,13 +797,24 @@ export const useZoomableViewportGestures = ({
     notifyZoomTarget,
   }), [doubleTapActive, doubleTapZoomFactor, maxScale, notifyZoomTarget]);
 
+  const multiFingerTapGesture = useMemo(() => createMultiFingerTapGesture({
+    enabled: multiFingerTapEnabled,
+    fingerDrawingEnabled,
+    state: multiFingerTapState,
+    inkInputActive,
+    isPageTransitioning,
+    isTouchBlocked,
+    notifyMultiFingerDoubleTap,
+  }), [fingerDrawingEnabled, multiFingerTapEnabled, notifyMultiFingerDoubleTap]);
+
   const gesture = useMemo(() => {
     // A single content tap waits for the double-tap window only when double
     // tap is active, so default behavior keeps its immediate taps.
-    return doubleTapActive
-      ? Gesture.Simultaneous(pinchGesture, panGesture, Gesture.Exclusive(doubleTapGesture, tapGesture))
-      : Gesture.Simultaneous(pinchGesture, panGesture, tapGesture);
-  }, [doubleTapActive, doubleTapGesture, pinchGesture, panGesture, tapGesture]);
+    const taps = doubleTapActive ? Gesture.Exclusive(doubleTapGesture, tapGesture) : tapGesture;
+    return multiFingerTapEnabled
+      ? Gesture.Simultaneous(pinchGesture, panGesture, taps, multiFingerTapGesture)
+      : Gesture.Simultaneous(pinchGesture, panGesture, taps);
+  }, [doubleTapActive, doubleTapGesture, multiFingerTapEnabled, multiFingerTapGesture, pinchGesture, panGesture, tapGesture]);
 
   return { gesture, pageTransition };
 };

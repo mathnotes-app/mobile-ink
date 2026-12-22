@@ -81,6 +81,26 @@ it('renders plain paper without native bitmap-backed background views', () => {
   expect(view.queryAllByTestId('mock-page-background')).toHaveLength(0);
 });
 
+it("lets a host choose the paper of each page", () => {
+  const mixed: NotebookPage[] = ["grid-42", undefined, "plain"].map((paperType, index) => ({
+    id: `p${index}`, title: "", data: "", rotation: 0, paperType,
+  }));
+  const view = render(
+    <PageBackgrounds
+      pages={mixed}
+      pageWidth={820}
+      pageHeight={1160}
+      backgroundType="lined"
+      pageBackgroundType={(page) => page.paperType ?? "lined"}
+      showPageLabels={false}
+      visiblePageIndex={0}
+    />,
+  );
+  // Plain paper needs no native pattern view.
+  expect(view.getAllByTestId("mock-page-background").map((item) => item.props.accessibilityLabel))
+    .toEqual(["grid-42:", "lined:"]);
+});
+
 describe("PageBreaks", () => {
   const at = (visiblePageIndex: number, overrides = {}) => pageBreakRange({
     visiblePageIndex, pageCount: 100, pageHeight: 1061, viewportHeight: 1200, minScale: 1, ...overrides });

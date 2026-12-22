@@ -233,6 +233,11 @@ private:
     bool pushIfDistinctFromLast(const Point& point);
     void commitLiveTip();
     bool currentStrokeUsesEnhancedPenProfile_ = false;
+    // Even-width pen: the selected tool, and the value latched per stroke.
+    bool evenPenSelected_ = false;
+    bool strokeIsEven_ = false;
+    void applyEvenPen(float& pressure, float& altitude) const;
+    float inkWidth(float pressure, float altitude, bool enhancedPenProfile) const;
 
     // Predictive touch: tracks how many trailing points are predictions (not actual input)
     // These are cleared at the start of each touchMoved and replaced with new predictions

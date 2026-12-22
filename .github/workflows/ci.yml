@@ -56,8 +56,11 @@ jobs:
       - name: Check display-only ink and image contrast
         run: npm run test:native:display-appearance-smoke
 
-      - name: Check lined paper spacing
+      - name: Check lined, grid, dotted and graph paper spacing
         run: npm run test:native:background-spacing
+
+      - name: Check that screen and export paper geometry match
+        run: npm run test:native:paper-pattern
 
       - name: Verify background GPU preparation and CPU/GPU color parity
         run: npm run test:native:ganesh-preparation-smoke
@@ -76,6 +79,9 @@ jobs:
 
       - name: Run chisel highlighter rendering test
         run: npm run test:native:chisel-smoke
+
+      - name: Run even-width pen test
+        run: npm run test:native:even-pen-smoke
 
       - name: Run vector PDF export test
         run: |
