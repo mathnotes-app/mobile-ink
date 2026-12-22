@@ -1,5 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { PixelRatio, Platform, StyleSheet, View } from 'react-native';
+import { PixelRatio, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { NativeInkCanvas, type NativeInkCanvasRef } from '../NativeInkCanvas';
 import ZoomableInkViewport, { type ZoomableInkViewportRef, type TouchExclusionRect } from '../ZoomableInkViewport';
@@ -13,7 +13,7 @@ import { getRevealTranslateY, getRevealTargetScreenY } from '../utils/viewportTr
 import { pageTopTranslateY } from '../zoomable-ink-viewport/pagedNavigation';
 import { nextDocumentPrewarmTarget, resolveDocumentRenderTarget, type DocumentRenderTarget } from '../utils/documentRenderTarget';
 import { computeDataSignature } from '../utils/dataSignature';
-import { PageBackgrounds, PageBreaks } from './PageStack';
+import { PageBackgrounds, PageBreaks, pageBreakRange } from './PageStack';
 import { selectionBoundsToTouchRect } from './selectionTouchRects';
 import { backdropColor, styles } from './styles';
 import { useInkInputSuppression } from '../zoomable-ink-viewport/useInkInputSuppression';
@@ -65,6 +65,12 @@ export type ContinuousDocumentCanvasProps = InfiniteInkCanvasProps & {
    * omitted, nothing is recognized and touch handling is unchanged.
    */
   onMultiFingerDoubleTap?: (fingers: 2 | 3) => void;
+  /**
+   * Mount page dividers only near the visible page instead of one native view
+   * per page. Long documents then keep a small view tree, which the system
+   * walks on focus and accessibility updates. Defaults to false.
+   */
+  windowPageBreaks?: boolean;
 };
 
 /**
@@ -110,6 +116,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
   const appendAfterStroke = useRef(false);
   const dirtyPages = useRef(new Set<string>());
   const [visiblePage, setVisiblePage] = useState(0);
+  const { height: windowHeight } = useWindowDimensions();
   // Viewport updates arrive every frame; only a changed render target may
   // re-render this tree or the native surface (see resolveDocumentRenderTarget).
   const transformRef = useRef<InfiniteInkViewportTransform | null>(null);
@@ -127,6 +134,9 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
   const blockedTouchRects = useMemo(() => [...selectionRects, ...(props.blockedTouchRects ?? [])],
     [props.blockedTouchRects, selectionRects]);
   const documentHeight = pages.length * pageHeight;
+  const breakRange = useMemo(() => props.windowPageBreaks ? pageBreakRange({ visiblePageIndex: visiblePage,
+    pageCount: pages.length, pageHeight, viewportHeight: windowHeight, minScale: props.minScale ?? 1 }) : undefined,
+  [pageHeight, pages.length, props.minScale, props.windowPageBreaks, visiblePage, windowHeight]);
   const overlayInteractive = ['select', 'text', 'insert'].includes(toolState.toolType);
   const density = PixelRatio.get();
   const report = useCallback((error: unknown) => {
@@ -442,7 +452,7 @@ export const ContinuousDocumentCanvas = forwardRef<ContinuousDocumentCanvasRef, 
               if (page) callbacks.current.onSelectionChange?.(page.id, count, bounds ? { ...bounds, y: bounds.y - index * pageHeight } : null);
             }}
             onPencilDoubleTap={event => { if (!callbacks.current.annotationsHidden) callbacks.current.onPencilDoubleTap?.(event); }} />
-          <PageBreaks pages={pages} pageHeight={pageHeight} displayAppearance={props.displayAppearance} />
+          <PageBreaks pages={pages} pageHeight={pageHeight} displayAppearance={props.displayAppearance} range={breakRange} />
           {props.persistentOverlay ? <View testID="continuous-document-persistent-overlay" pointerEvents="none"
             style={[StyleSheet.absoluteFillObject, { zIndex: 3 }]}>{props.persistentOverlay}</View> : null}
         </View>

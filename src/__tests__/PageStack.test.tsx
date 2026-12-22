@@ -1,6 +1,7 @@
 import React from "react";
 import { render } from "@testing-library/react-native";
-import { PageBackgrounds } from "../infinite-ink-canvas/PageStack";
+import { StyleSheet } from "react-native";
+import { PageBackgrounds, PageBreaks, pageBreakRange } from "../infinite-ink-canvas/PageStack";
 import type { NotebookPage } from "../types";
 
 jest.mock("../NativeInkPageBackground", () => {
@@ -98,4 +99,42 @@ it("lets a host choose the paper of each page", () => {
   // Plain paper needs no native pattern view.
   expect(view.getAllByTestId("mock-page-background").map((item) => item.props.accessibilityLabel))
     .toEqual(["grid-42:", "lined:"]);
+});
+
+describe("PageBreaks", () => {
+  const at = (visiblePageIndex: number, overrides = {}) => pageBreakRange({
+    visiblePageIndex, pageCount: 100, pageHeight: 1061, viewportHeight: 1200, minScale: 1, ...overrides });
+
+  it("mounts every divider by default", () => {
+    const view = render(<PageBreaks pages={pages(100)} pageHeight={1061} />);
+    expect(view.getAllByTestId(/^ink-page-boundary-/)).toHaveLength(99);
+  });
+
+  it("keeps identity and position for the dividers in range", () => {
+    const view = render(<PageBreaks pages={pages(100)} pageHeight={1061} range={at(50)} />);
+    expect(view.getAllByTestId(/^ink-page-boundary-/)).toHaveLength(13);
+    for (const index of [44, 50, 56]) {
+      const style = StyleSheet.flatten(view.getByTestId(`ink-page-boundary-${index}`).props.style);
+      expect(style.top).toBeCloseTo(index * 1061 - StyleSheet.hairlineWidth / 2);
+    }
+    expect(view.queryByTestId("ink-page-boundary-43")).toBeNull();
+    expect(view.queryByTestId("ink-page-boundary-57")).toBeNull();
+  });
+
+  it("stays inside the document at both ends and in short documents", () => {
+    expect(at(0)).toEqual({ first: 1, last: 6 });
+    expect(at(99)).toEqual({ first: 93, last: 99 });
+    const single = render(<PageBreaks pages={pages(1)} pageHeight={1061} range={at(0, { pageCount: 1 })} />);
+    expect(single.queryAllByTestId(/^ink-page-boundary-/)).toHaveLength(0);
+  });
+
+  it("widens for the pages visible at the smallest zoom", () => {
+    // 1200 pt at 25% shows 4.5 pages: five on either side plus the runway.
+    expect(at(50, { minScale: 0.25 })).toEqual({ first: 41, last: 59 });
+  });
+
+  it.each([{ viewportHeight: 0 }, { minScale: 0 }, { minScale: NaN }, { pageHeight: 0 }])(
+    "mounts every divider when the viewport cannot be measured: %p", overrides => {
+      expect(at(50, overrides)).toBeUndefined();
+    });
 });

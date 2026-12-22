@@ -35,6 +35,7 @@ High-level continuous notebook component.
 - `onMultiFingerDoubleTap(fingers)`: two or three fingers double tapped the document (`ContinuousDocumentCanvas` only). It never fires for a pinch, a scroll, a page turn, resting fingers or while a stylus is writing, and adds no delay to other gestures. In finger-drawing mode the taps leave no ink. Off when omitted.
 - `annotationsHidden`: when `true` (`ContinuousDocumentCanvas` only), only the page paper or PDF page shows. Ink, images, text and the host `overlay` are hidden, and every editing input is ignored: Pencil and finger drawing, content taps, overlay touch exclusion, Pencil double-tap and pull-to-add-page. Pan, zoom, double-tap zoom and page turns keep working, in both page directions. The document data, autosave and export are unchanged. Defaults to `false`.
 - `showPageLabels`: whether the generic example-style page number labels render.
+- `windowPageBreaks` (`ContinuousDocumentCanvas`): when `true`, page dividers mount only near the visible page instead of one native view per page. The range covers the whole window at `minScale` plus four pages each way. Defaults to `false`.
 - `overlay`: optional app-owned React content rendered inside the UI-thread
   transformed viewport. Use this for images, text boxes, or other overlays
   that must stay synchronized with ink during panning and zooming.

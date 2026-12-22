@@ -95,25 +95,49 @@ export type PageBreaksProps = {
   displayAppearance?: InkDisplayAppearance;
   pages: NotebookPage[];
   pageHeight: number;
+  /** Mount only the dividers in this range; every divider when omitted. */
+  range?: PageBreakRange;
 };
+
+/** Page indexes whose top divider is mounted, both ends included. */
+export type PageBreakRange = { first: number; last: number };
+
+/** Pages kept mounted beyond the viewport, so a fast scroll does not outrun them. */
+const PAGE_BREAK_RUNWAY = 4;
+
+/**
+ * Dividers that can be on screen around the visible page at the smallest
+ * allowed zoom, plus a runway on both sides. Undefined (mount them all) when
+ * the viewport cannot be measured.
+ */
+export function pageBreakRange({ visiblePageIndex, pageCount, pageHeight, viewportHeight, minScale }: {
+  visiblePageIndex: number; pageCount: number; pageHeight: number; viewportHeight: number; minScale: number;
+}): PageBreakRange | undefined {
+  const pagesInView = viewportHeight / (pageHeight * minScale);
+  if (!Number.isFinite(pagesInView) || pagesInView <= 0) return undefined;
+  const reach = Math.ceil(pagesInView) + PAGE_BREAK_RUNWAY;
+  return { first: Math.max(1, visiblePageIndex - reach), last: Math.min(pageCount - 1, visiblePageIndex + reach) };
+}
 
 export const PageBreaks = memo(function PageBreaks({
   displayAppearance = 'light',
   pages,
   pageHeight,
+  range,
 }: PageBreaksProps) {
+  const first = range?.first ?? 1;
   return (
     <>
-      {pages.slice(1).map((page, pageIndex) => (
+      {pages.slice(first, range ? range.last + 1 : undefined).map((page, offset) => (
         <View
           key={`mobile-ink-page-break-${page.id}`}
-          testID={`ink-page-boundary-${pageIndex + 1}`}
+          testID={`ink-page-boundary-${first + offset}`}
           collapsable={false}
           pointerEvents="none"
           style={[
             styles.pageBreak,
             displayAppearance === 'dark' && { backgroundColor: '#525252' },
-            { top: (pageIndex + 1) * pageHeight - StyleSheet.hairlineWidth / 2 },
+            { top: (first + offset) * pageHeight - StyleSheet.hairlineWidth / 2 },
           ]}
         />
       ))}
