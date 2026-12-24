@@ -200,13 +200,15 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       // Rotation, a width-only resize at fit, and the first layout can each
       // change the transform; a keyboard (height-only) change never does.
       const refit = resolveLayoutRefit({
-        fitContentToWidth, isLandscape, contentWidth, contentPadding, startingScale, maxScale,
+        fitContentToWidth, isLandscape, contentWidth, contentPadding, startingScale, minScale, maxScale,
         prevWidth, prevHeight, width, height, scale: scale.value, translateY: translateY.value,
       });
       if (refit.kind === 'none') return;
       if (refit.kind === 'fit') {
         translateX.value = refit.translateX;
-        translateY.value = refit.translateY;
+        // Content shorter than the viewport rests where panning would leave it.
+        const bounds = getTranslationBounds(refit.scale, width, height, contentWidth, contentHeight, contentPadding, isLandscape);
+        translateY.value = bounds.minY === bounds.maxY ? bounds.minY : refit.translateY;
         scale.value = refit.scale;
       } else {
         // Reset to initial state - CSS handles positioning (flex-start in landscape, center in portrait)
@@ -222,7 +224,7 @@ const ZoomableInkViewport = forwardRef<ZoomableInkViewportRef, ZoomableInkViewpo
       savedTranslateX.value = translateX.value;
       savedTranslateY.value = translateY.value;
       savedScale.value = scale.value;
-    }, [bandBounds, contentPadding, contentWidth, fitContentToWidth, fitScale, isLandscape, maxScale, minScale,
+    }, [bandBounds, contentHeight, contentPadding, contentWidth, fitContentToWidth, fitScale, isLandscape, maxScale, minScale,
       pagedMode, pageIndex, startingScale, containerWidth, containerHeight, translateX, translateY,
       savedTranslateX, savedTranslateY, scale, savedScale]);
 

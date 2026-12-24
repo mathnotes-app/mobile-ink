@@ -7,13 +7,30 @@ export const DEFAULT_DOUBLE_TAP_ZOOM_FACTOR = 2;
 /** Tolerance within which the viewport counts as being at fit. */
 const FIT_TOLERANCE = 0.02;
 
+/** true fits only viewports wider than the content; 'always' also shrinks it into narrower ones. */
+export type FitToWidth = boolean | 'always';
+
 /**
- * The scale the viewport fits content at. With fitContentToWidth, a landscape
- * viewport wider than the content fits the content width; otherwise fit is
- * the viewport's reset scale of 1.
+ * The scale that fits the content width, or null when this viewport does not
+ * fit to width and rests at its reset scale instead.
  */
+export const widthFitScale = (
+  fitContentToWidth: FitToWidth,
+  containerW: number,
+  contentWidth: number,
+  isLandscape: boolean,
+  minScale: number,
+  maxScale: number,
+): number | null => {
+  'worklet';
+  if (!fitContentToWidth || !isLandscape || !(contentWidth > 0) || !(containerW > 0)) return null;
+  if (containerW <= contentWidth && fitContentToWidth !== 'always') return null;
+  return clamp(containerW / contentWidth, minScale, maxScale);
+};
+
+/** The scale the viewport fits content at: the content width, or the reset scale of 1. */
 export const resolveFitScale = (
-  fitContentToWidth: boolean,
+  fitContentToWidth: FitToWidth,
   containerW: number,
   contentWidth: number,
   isLandscape: boolean,
@@ -21,10 +38,8 @@ export const resolveFitScale = (
   maxScale: number,
 ): number => {
   'worklet';
-  if (fitContentToWidth && isLandscape && contentWidth > 0 && containerW > contentWidth) {
-    return Math.min(maxScale, containerW / contentWidth);
-  }
-  return clamp(1, minScale, maxScale);
+  return widthFitScale(fitContentToWidth, containerW, contentWidth, isLandscape, minScale, maxScale)
+    ?? clamp(1, minScale, maxScale);
 };
 
 export const isAtFitScale = (currentScale: number, fitScale: number): boolean => {

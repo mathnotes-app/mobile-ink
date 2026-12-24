@@ -3,7 +3,7 @@ import { resolveLayoutRefit, type LayoutRefitInput } from '../layoutRefit';
 
 const PAGE = 852, PAD = 16, H = 760;
 const base: LayoutRefitInput = {
-  fitContentToWidth: true, isLandscape: true, contentWidth: PAGE, contentPadding: PAD, startingScale: 1,
+  fitContentToWidth: true, isLandscape: true, contentWidth: PAGE, contentPadding: PAD, startingScale: 1, minScale: 0.25,
   maxScale: 5, prevWidth: 590, prevHeight: H, width: 1180, height: H, scale: 1, translateY: -2400,
 };
 const contentAtTopEdge = (scale: number, translateY: number, width: number, height: number) =>
