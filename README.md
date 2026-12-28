@@ -187,6 +187,7 @@ The Android example runs the drawing canvas path. The benchmark screen and CPU/G
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [iOS and Expo troubleshooting](docs/troubleshooting.md)
 - [API Reference](docs/api.md)
 - [Release Process](docs/releasing.md)
 - [Changelog](CHANGELOG.md)
