@@ -8,12 +8,23 @@ flowchart TD
   B --> C[ZoomableInkViewport]
   B --> D[ContinuousEnginePool]
   D --> E[NativeInkCanvas x 3]
-  E --> F[MobileInkCanvasView]
-  F --> G[C++ SkiaDrawingEngine]
-  G --> H[Strokes, selection, eraser, serialization]
-  B --> I[NotebookPage data]
-  I --> A
+  E --> F[MobileInkCanvasViewManager]
+  F --> G[iOS MobileInkCanvasView]
+  F --> H[Android MobileInkCanvasView]
+  G --> I[C++ SkiaDrawingEngine]
+  H --> I
+  I --> J[Strokes, selection, eraser]
+  B --> K[NotebookPage data]
+  K --> A
 ```
+
+### How a stroke reaches the screen on iOS
+
+1. The TypeScript components handle gestures and decide which page each `NativeInkCanvas` shows.
+2. `MobileInkCanvasViewManager` connects the React Native view to `MobileInkCanvasView`, a native `MTKView` that draws with Metal.
+3. The C++ `SkiaDrawingEngine` draws and edits the strokes. React Native Skia supplies the native libraries and headers. The ink surface uses Skia directly, without a React `<Canvas>`.
+
+Saving and exporting take separate paths. `DrawingSerialization` handles the drawing data that the app can store and reload. For PDF export, `src/pdfExport.ts` calls the native `MobileInkPdfExport` module.
 
 ## Layers
 
@@ -27,7 +38,7 @@ flowchart TD
 ### Native bridges
 
 - iOS `MobileInkCanvasView` is the Metal-backed native drawing surface.
-- Android `MobileInkCanvasView` is a `GLSurfaceView` that renders the shared C++ engine into an OpenGL texture.
+- Android `MobileInkCanvasView` uses a `TextureView` to display output from the shared C++ engine.
 - `MobileInkCanvasViewManager` exposes React Native props and commands on both platforms.
 - `MobileInkBridge` exposes iOS helpers that are not tied to a single view, including notebook parsing and continuous-window compose/decompose.
 - `MobileInkModule` exposes Android promise-based drawing persistence and batch export helpers.
