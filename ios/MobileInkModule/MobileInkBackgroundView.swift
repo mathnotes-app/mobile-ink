@@ -15,7 +15,7 @@ private func drawPdfPage(_ page: CGPDFPage, in context: CGContext, rect: CGRect)
   context.restoreGState()
 }
 
-/// Blank paper as it looks on screen. PDF tiles draw their blank paper in the same color.
+/// Blank paper as it looks on screen. PDF pages draw their blank paper in the same color.
 private func screenPaperColor(dark: Bool) -> UIColor {
   dark ? UIColor(white: 0.15, alpha: 1) : .white
 }
@@ -30,9 +30,35 @@ private final class PdfTileSnapshot {
     self.dark = dark
   }
 
+  func hasSamePages(as other: PdfTileSnapshot) -> Bool {
+    pages.count == other.pages.count && zip(pages, other.pages).allSatisfy { $0 === $1 }
+  }
+
   func draws(sameAs other: PdfTileSnapshot) -> Bool {
-    bounds == other.bounds && dark == other.dark && pages.count == other.pages.count
-      && zip(pages, other.pages).allSatisfy { $0 === $1 }
+    bounds == other.bounds && dark == other.dark && hasSamePages(as: other)
+  }
+}
+
+private let pdfRenderLock = NSLock()
+
+private func drawPdfSnapshot(_ snapshot: PdfTileSnapshot, in context: CGContext, rect: CGRect) {
+  // Serialize background PDF rendering; the main thread never waits for it.
+  pdfRenderLock.lock()
+  defer { pdfRenderLock.unlock() }
+  context.setFillColor(UIColor.white.cgColor)
+  context.fill(rect)
+  let bounds = snapshot.bounds
+  let pageHeight = snapshot.pages.count > 1 ? bounds.width * (11.0 / 8.5) : bounds.height
+  for (index, page) in snapshot.pages.enumerated() {
+    guard let page = page else { continue }
+    let pageRect = CGRect(x: bounds.minX, y: bounds.minY + CGFloat(index) * pageHeight,
+                          width: bounds.width, height: pageHeight)
+    if pageRect.intersects(rect) { drawPdfPage(page, in: context, rect: pageRect) }
+  }
+  if snapshot.dark {
+    context.setBlendMode(.difference)
+    context.setFillColor(UIColor(white: 0.85, alpha: 1).cgColor)
+    context.fill(rect)
   }
 }
 
@@ -40,9 +66,9 @@ private final class PdfTiledLayer: CATiledLayer {
   override class func fadeDuration() -> CFTimeInterval { 0 }
 }
 
+/// Draws the visible part of the page as sharply as the current zoom needs.
 private final class PdfTiledView: UIView {
   override class var layerClass: AnyClass { PdfTiledLayer.self }
-  private static let renderLock = NSLock()
   private let snapshotLock = NSLock()
   private var snapshot: PdfTileSnapshot?
 
@@ -60,27 +86,18 @@ private final class PdfTiledView: UIView {
     tiles.tileSize = CGSize(width: 512, height: 512)
     tiles.levelsOfDetail = 1
     tiles.levelsOfDetailBias = 4
-    isOpaque = true
+    // Missing tiles must let the page picture underneath show through.
+    isOpaque = false
+    backgroundColor = .clear
     isUserInteractionEnabled = false
     contentScaleFactor = UIScreen.main.scale
   }
-  func update(pages: [CGPDFPage?], bounds: CGRect, dark: Bool) {
-    let next = PdfTileSnapshot(pages: pages, bounds: bounds, dark: dark)
+
+  func show(_ next: PdfTileSnapshot?) {
     snapshotLock.lock()
-    let unchanged = snapshot.map(next.draws(sameAs:)) ?? false
     snapshot = next
     snapshotLock.unlock()
-    // Redrawing discards finished tiles, so the page would blank and fill back in.
-    guard !unchanged else { return }
-    // Shows through wherever a tile has not been drawn yet.
-    backgroundColor = screenPaperColor(dark: dark)
-    layer.setNeedsDisplay()
-  }
-
-  func clear() {
-    snapshotLock.lock()
-    snapshot = nil
-    snapshotLock.unlock()
+    if next != nil { layer.setNeedsDisplay() }
   }
 
   override func draw(_ rect: CGRect) {
@@ -88,24 +105,81 @@ private final class PdfTiledView: UIView {
     snapshotLock.lock()
     let current = snapshot
     snapshotLock.unlock()
-    guard let current = current else { return }
-    // Serialize background tile rendering; the main thread never waits for it.
-    Self.renderLock.lock()
-    defer { Self.renderLock.unlock() }
-    context.setFillColor(UIColor.white.cgColor)
-    context.fill(rect)
-    let pageHeight = current.pages.count > 1 ? current.bounds.width * (11.0 / 8.5) : current.bounds.height
-    for (index, page) in current.pages.enumerated() {
-      guard let page = page else { continue }
-      let pageRect = CGRect(x: current.bounds.minX, y: current.bounds.minY + CGFloat(index) * pageHeight,
-                            width: current.bounds.width, height: pageHeight)
-      if pageRect.intersects(rect) { drawPdfPage(page, in: context, rect: pageRect) }
+    if let current = current { drawPdfSnapshot(current, in: context, rect: rect) }
+  }
+}
+
+/// PDF tiles over a picture of the whole page. iOS discards finished tiles whenever
+/// it chooses and redraws them later; the picture keeps the page complete meanwhile.
+private final class PdfPageView: UIView {
+  private static let pictureQueue = DispatchQueue(label: "io.mathnotes.mobileink.pdf-page-picture", qos: .userInitiated)
+  private static let maxPixelsPerPage: CGFloat = 1_250_000
+  private static let maxPicturePixels: CGFloat = 4_000_000
+  private let picture = UIImageView(frame: .zero)
+  private let tiles = PdfTiledView(frame: .zero)
+  private var snapshot: PdfTileSnapshot?
+  private var pictureWork: DispatchWorkItem?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    configure()
+  }
+  required init?(coder: NSCoder) {
+    super.init(coder: coder)
+    configure()
+  }
+
+  private func configure() {
+    isUserInteractionEnabled = false
+    picture.contentMode = .scaleToFill
+    addSubview(picture)
+    addSubview(tiles)
+  }
+
+  func update(pages: [CGPDFPage?], bounds: CGRect, dark: Bool) {
+    let next = PdfTileSnapshot(pages: pages, bounds: bounds, dark: dark)
+    // Redrawing discards finished tiles, so an unchanged page keeps them.
+    if let snapshot = snapshot, next.draws(sameAs: snapshot) { return }
+    // A resized page keeps its picture until the new one is ready.
+    if let old = snapshot, !(next.dark == old.dark && next.hasSamePages(as: old)) { picture.image = nil }
+    snapshot = next
+    picture.frame = bounds
+    tiles.frame = bounds
+    tiles.show(next)
+    renderPicture(of: next)
+  }
+
+  func clear() {
+    pictureWork?.cancel()
+    pictureWork = nil
+    snapshot = nil
+    picture.image = nil
+    tiles.show(nil)
+  }
+
+  private func renderPicture(of current: PdfTileSnapshot) {
+    pictureWork?.cancel()
+    pictureWork = nil
+    let size = current.bounds.size
+    guard size.width > 0, size.height > 0, current.pages.contains(where: { $0 != nil }) else {
+      picture.image = nil
+      return
     }
-    if current.dark {
-      context.setBlendMode(.difference)
-      context.setFillColor(UIColor(white: 0.85, alpha: 1).cgColor)
-      context.fill(rect)
+    let limit = min(Self.maxPicturePixels, Self.maxPixelsPerPage * CGFloat(current.pages.count))
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = min(1, sqrt(limit / (size.width * size.height)))
+    format.opaque = true
+    let work = DispatchWorkItem { [weak self] in
+      let image = UIGraphicsImageRenderer(bounds: current.bounds, format: format).image {
+        drawPdfSnapshot(current, in: $0.cgContext, rect: current.bounds)
+      }
+      DispatchQueue.main.async {
+        guard let self = self, self.snapshot === current else { return }
+        self.picture.image = image
+      }
     }
+    pictureWork = work
+    Self.pictureQueue.async(execute: work)
   }
 }
 
@@ -193,14 +267,14 @@ class MobileInkBackgroundView: UIView {
   var backgroundType: String = "plain" {
     didSet {
       guard oldValue != backgroundType else { return }
-      refreshPdfTiles()
+      refreshPdfPage()
       setNeedsDisplay()
     }
   }
   var isDarkMode: Bool = false {
     didSet {
       guard oldValue != isDarkMode else { return }
-      refreshPdfTiles()
+      refreshPdfPage()
       setNeedsDisplay()
     }
   }
@@ -209,13 +283,13 @@ class MobileInkBackgroundView: UIView {
   private var pdfDocument: CGPDFDocument?
   private var pdfPage: CGPDFPage? {
     didSet {
-      refreshPdfTiles()
+      refreshPdfPage()
       setNeedsDisplay()
     }
   }
   private var windowPageNumbers: [Int] = [] {
     didSet {
-      refreshPdfTiles()
+      refreshPdfPage()
       setNeedsDisplay()
     }
   }
@@ -238,40 +312,40 @@ class MobileInkBackgroundView: UIView {
 
   // Callback for loading state changes
   var onLoadingStateChanged: ((Bool, Int?) -> Void)?
-  private let pdfTiles = PdfTiledView(frame: .zero)
+  private let pdfPageView = PdfPageView(frame: .zero)
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     backgroundColor = .white
     isOpaque = true
-    addSubview(pdfTiles)
-    pdfTiles.isHidden = true
+    addSubview(pdfPageView)
+    pdfPageView.isHidden = true
   }
 
   required init?(coder: NSCoder) {
     super.init(coder: coder)
     backgroundColor = .white
     isOpaque = true
-    addSubview(pdfTiles)
-    pdfTiles.isHidden = true
+    addSubview(pdfPageView)
+    pdfPageView.isHidden = true
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    if pdfTiles.frame != bounds {
-      pdfTiles.frame = bounds
-      refreshPdfTiles()
+    if pdfPageView.frame != bounds {
+      pdfPageView.frame = bounds
+      refreshPdfPage()
     }
   }
 
-  private func refreshPdfTiles() {
+  private func refreshPdfPage() {
     let visible = backgroundType == "pdf"
-    pdfTiles.isHidden = !visible
-    guard visible else { pdfTiles.clear(); return }
+    pdfPageView.isHidden = !visible
+    guard visible else { pdfPageView.clear(); return }
     let pages = windowPageNumbers.count > 1
       ? windowPageNumbers.map { pageCache[$0] ?? pdfDocument?.page(at: $0) }
       : [pdfPage]
-    pdfTiles.update(pages: pages, bounds: bounds, dark: isDarkMode)
+    pdfPageView.update(pages: pages, bounds: bounds, dark: isDarkMode)
   }
 
   /// Clear all PDF state (call when switching files)

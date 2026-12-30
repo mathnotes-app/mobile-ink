@@ -22,13 +22,22 @@ import UIKit
     view.loadPDFBackground(uri: file.absoluteString + "#page=1")
     let deadline = Date().addingTimeInterval(10)
     while !loaded && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
-    guard loaded, let tiles = view.subviews.first else { throw NSError(domain:"pdf-tile-smoke",code:1) }
+    guard loaded, let pageView = view.subviews.first, let picture = pageView.subviews.first as? UIImageView,
+      let tiles = pageView.subviews.last, tiles.layer is CATiledLayer else { throw NSError(domain:"pdf-tile-smoke",code:1) }
+    func waitForPicture(_ code: Int) throws -> UIImage {
+      let deadline = Date().addingTimeInterval(10)
+      while picture.image == nil && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+      guard let image = picture.image else { throw NSError(domain:"pdf-tile-smoke",code:code) }
+      return image
+    }
     let format = UIGraphicsImageRendererFormat(); format.scale = 1
     func render(scale: CGFloat) -> [UInt8] {
-      let image = UIGraphicsImageRenderer(size: CGSize(width:200,height:200),format:format).image { r in
+      red(UIGraphicsImageRenderer(size: CGSize(width:200,height:200),format:format).image { r in
         r.cgContext.scaleBy(x: scale, y: scale)
         tiles.draw(CGRect(x:0,y:0,width:200 / scale,height:200 / scale))
-      }
+      })
+    }
+    func red(_ image: UIImage) -> [UInt8] {
       let cg = image.cgImage!
       var pixels = [UInt8](repeating:255,count:200*200*4)
       pixels.withUnsafeMutableBytes { bytes in
@@ -50,17 +59,23 @@ import UIKit
     view.loadPDFBackground(uri: file.absoluteString + "#page=1")
     if tiles.layer.needsDisplay() { throw NSError(domain:"pdf-tile-smoke",code:5) }
 
-    // Tiles still being drawn show the paper color, never white on a dark page.
-    func paper(_ color: UIColor?) -> CGFloat {
-      var white: CGFloat = -1
-      _ = color?.getWhite(&white, alpha: nil)
-      return white
-    }
-    if paper(tiles.backgroundColor) != 1 { throw NSError(domain:"pdf-tile-smoke",code:6) }
+    // iOS drops finished tiles at will. The whole page must be showing underneath them.
+    if tiles.isOpaque || tiles.backgroundColor != .clear { throw NSError(domain:"pdf-tile-smoke",code:6) }
+    if picture.frame != view.bounds { throw NSError(domain:"pdf-tile-smoke",code:7) }
+    let light = red(try waitForPicture(8))
+    if zip(light, normal).contains(where: { abs(Int($0) - Int($1)) > 2 }) { throw NSError(domain:"pdf-tile-smoke",code:9) }
+
+    // Switching appearance never leaves the light picture on a dark page.
     view.isDarkMode = true
-    if !tiles.layer.needsDisplay() { throw NSError(domain:"pdf-tile-smoke",code:7) }
-    let drawnPaper = CGFloat(render(scale: 4).min()!) / 255
-    if abs(paper(tiles.backgroundColor) - drawnPaper) > 0.01 { throw NSError(domain:"pdf-tile-smoke",code:8) }
-    print("Unchanged pages keep their tiles; undrawn tiles match the paper in light and dark")
+    if !tiles.layer.needsDisplay() { throw NSError(domain:"pdf-tile-smoke",code:10) }
+    if picture.image != nil { throw NSError(domain:"pdf-tile-smoke",code:11) }
+    let dark = red(try waitForPicture(12)), darkTiles = render(scale: 1)
+    if zip(dark, darkTiles).contains(where: { abs(Int($0) - Int($1)) > 2 }) { throw NSError(domain:"pdf-tile-smoke",code:13) }
+    if abs(Int(render(scale: 4).min()!) - 38) > 3 { throw NSError(domain:"pdf-tile-smoke",code:14) }
+
+    // Unloading removes the picture along with the page.
+    view.unloadPDF()
+    if picture.image != nil { throw NSError(domain:"pdf-tile-smoke",code:15) }
+    print("Unchanged pages keep their tiles; dropped tiles show the page underneath in light and dark")
   }
 }
