@@ -71,3 +71,44 @@ it('keeps the scale through a width-only resize without fitContentToWidth', () =
   layout(1180, H);
   expect(ref.current!.getScale()).toBe(1);
 });
+
+describe("fitContentToWidth='always'", () => {
+  const always = { fitContentToWidth: 'always' as const, minScale: 0.25 };
+
+  it('shows the whole page width in a pane narrower than the page', () => {
+    const { ref, layout } = setup(always);
+    layout(426, H);
+    expect(ref.current!.getScale()).toBeCloseTo(0.5);
+    expect(ref.current!.getFitScale()).toBeCloseTo(0.5);
+    expect(ref.current!.getTransform().translateX).toBe(0);
+  });
+
+  it('keeps fitting when a split view opens and closes again', () => {
+    const { ref, layout } = setup(always);
+    layout(1180, H);
+    layout(590, H);
+    expect(ref.current!.getScale()).toBeCloseTo(590 / PAGE);
+    layout(1180, H);
+    expect(ref.current!.getScale()).toBeCloseTo(1180 / PAGE);
+  });
+
+  it('leaves a zoomed note alone when the pane narrows', () => {
+    const { ref, layout } = setup(always);
+    layout(1180, H);
+    act(() => ref.current!.zoomTo(3, { animated: false }));
+    layout(590, H);
+    expect(ref.current!.getScale()).toBe(3);
+  });
+
+  it('never shrinks below minScale', () => {
+    const { ref, layout } = setup({ ...always, minScale: 0.8 });
+    layout(426, H);
+    expect(ref.current!.getScale()).toBe(0.8);
+  });
+
+  it('rests short content where panning would leave it', () => {
+    const { ref, layout } = setup({ ...always, contentHeight: 1000 });
+    layout(426, 1100);
+    expect(ref.current!.getTransform().translateY).toBe(0);
+  });
+});

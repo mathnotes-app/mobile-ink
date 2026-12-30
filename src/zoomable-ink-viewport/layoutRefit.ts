@@ -1,5 +1,5 @@
 import { pageTopTranslateY } from './pagedNavigation';
-import { isAtFitScale } from './zoomTargets';
+import { isAtFitScale, widthFitScale, type FitToWidth } from './zoomTargets';
 
 /** A width or height change smaller than this is layout noise, not a resize. */
 const RESIZE_EPSILON = 0.5;
@@ -7,11 +7,12 @@ const RESIZE_EPSILON = 0.5;
 const ORIENTATION_DELTA = 200;
 
 export type LayoutRefitInput = {
-  fitContentToWidth: boolean;
+  fitContentToWidth: FitToWidth;
   isLandscape: boolean;
   contentWidth: number;
   contentPadding: number;
   startingScale: number;
+  minScale: number;
   maxScale: number;
   prevWidth: number;
   prevHeight: number;
@@ -34,11 +35,10 @@ export type LayoutRefit =
 
 /** The scale that fits the content width in a container `width` wide. */
 export const layoutFitScale = (
-  input: Pick<LayoutRefitInput, 'fitContentToWidth' | 'isLandscape' | 'contentWidth' | 'startingScale' | 'maxScale'>,
+  input: Pick<LayoutRefitInput, 'fitContentToWidth' | 'isLandscape' | 'contentWidth' | 'startingScale' | 'minScale' | 'maxScale'>,
   width: number,
-): number => input.fitContentToWidth && input.isLandscape && input.contentWidth > 0 && width > input.contentWidth
-  ? Math.min(input.maxScale, width / input.contentWidth)
-  : input.startingScale;
+): number => widthFitScale(input.fitContentToWidth, width, input.contentWidth, input.isLandscape,
+  input.minScale, input.maxScale) ?? input.startingScale;
 
 /**
  * Decides how the viewport reacts to a layout change. A software keyboard

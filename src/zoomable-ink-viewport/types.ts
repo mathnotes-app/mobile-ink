@@ -1,4 +1,5 @@
 import type { ReactNode, RefObject } from "react";
+import type { FitToWidth } from './zoomTargets';
 import type { View, ViewStyle } from "react-native";
 import type { InkPageDirection } from "./pagedNavigation";
 
@@ -102,9 +103,10 @@ export interface ZoomableInkViewportProps {
   transformNotificationMinIntervalMs?: number;
   /**
    * Fits the content width to a wider landscape viewport on first layout and
-   * on rotation, instead of resetting to 1x. Defaults to false.
+   * on rotation, instead of resetting to 1x. 'always' also shrinks the content
+   * into a narrower viewport, such as a split view pane. Defaults to false.
    */
-  fitContentToWidth?: boolean;
+  fitContentToWidth?: FitToWidth;
   /**
    * Called when the user drags deliberately past the end of the content (or,
    * in horizontal paging, swipes past the last page) to ask for a new page.

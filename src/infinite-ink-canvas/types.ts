@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { FitToWidth } from '../zoomable-ink-viewport/zoomTargets';
 import type { StyleProp, ViewStyle } from "react-native";
 import type { ContinuousEnginePoolToolState } from "../ContinuousEnginePool";
 import type { InkPageDirection } from "../zoomable-ink-viewport/pagedNavigation";
@@ -87,10 +88,11 @@ export type InfiniteInkCanvasProps = {
   doubleTapZoomFactor?: number;
   /**
    * Fit the page width to a wider landscape viewport on first layout and on
-   * rotation, and keep the current zoom when scrolling to a page. Defaults to
-   * false (reset to 1x).
+   * rotation, and keep the current zoom when scrolling to a page. 'always'
+   * also shrinks the page into a narrower viewport, such as a split view pane,
+   * down to `minScale`. Defaults to false (reset to 1x).
    */
-  fitPageToWidth?: boolean;
+  fitPageToWidth?: FitToWidth;
   /**
    * Called when the user drags deliberately past the end of the last page
    * (or swipes past it in horizontal paging) to ask for another page. When
