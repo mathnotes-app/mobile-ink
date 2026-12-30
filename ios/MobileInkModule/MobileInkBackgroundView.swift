@@ -15,6 +15,11 @@ private func drawPdfPage(_ page: CGPDFPage, in context: CGContext, rect: CGRect)
   context.restoreGState()
 }
 
+/// Blank paper as it looks on screen. PDF tiles draw their blank paper in the same color.
+private func screenPaperColor(dark: Bool) -> UIColor {
+  dark ? UIColor(white: 0.15, alpha: 1) : .white
+}
+
 private final class PdfTileSnapshot {
   let pages: [CGPDFPage?]
   let bounds: CGRect
@@ -23,6 +28,11 @@ private final class PdfTileSnapshot {
     self.pages = pages
     self.bounds = bounds
     self.dark = dark
+  }
+
+  func draws(sameAs other: PdfTileSnapshot) -> Bool {
+    bounds == other.bounds && dark == other.dark && pages.count == other.pages.count
+      && zip(pages, other.pages).allSatisfy { $0 === $1 }
   }
 }
 
@@ -57,8 +67,13 @@ private final class PdfTiledView: UIView {
   func update(pages: [CGPDFPage?], bounds: CGRect, dark: Bool) {
     let next = PdfTileSnapshot(pages: pages, bounds: bounds, dark: dark)
     snapshotLock.lock()
+    let unchanged = snapshot.map(next.draws(sameAs:)) ?? false
     snapshot = next
     snapshotLock.unlock()
+    // Redrawing discards finished tiles, so the page would blank and fill back in.
+    guard !unchanged else { return }
+    // Shows through wherever a tile has not been drawn yet.
+    backgroundColor = screenPaperColor(dark: dark)
     layer.setNeedsDisplay()
   }
 
@@ -309,11 +324,7 @@ class MobileInkBackgroundView: UIView {
 
     let dark = isDarkMode
     // Fill background based on theme
-    if dark && backgroundType != "pdf" {
-      context.setFillColor(UIColor(red: 0.15, green: 0.15, blue: 0.15, alpha: 1.0).cgColor)
-    } else {
-      context.setFillColor(UIColor.white.cgColor)
-    }
+    context.setFillColor(screenPaperColor(dark: dark).cgColor)
     context.fill(rect)
 
     // Draw pattern based on type

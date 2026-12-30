@@ -43,5 +43,24 @@ import UIKit
     let zoomDark = zoomed.filter { $0 < 160 }.count
     print("Normal PDF detail pixels: \(normalDark); zoomed detail pixels: \(zoomDark)")
     if zoomDark <= normalDark + 3000 { throw NSError(domain:"pdf-tile-smoke",code:3) }
+
+    // Loading the page already on screen must keep its finished tiles.
+    tiles.layer.displayIfNeeded()
+    if tiles.layer.needsDisplay() { throw NSError(domain:"pdf-tile-smoke",code:4) }
+    view.loadPDFBackground(uri: file.absoluteString + "#page=1")
+    if tiles.layer.needsDisplay() { throw NSError(domain:"pdf-tile-smoke",code:5) }
+
+    // Tiles still being drawn show the paper color, never white on a dark page.
+    func paper(_ color: UIColor?) -> CGFloat {
+      var white: CGFloat = -1
+      _ = color?.getWhite(&white, alpha: nil)
+      return white
+    }
+    if paper(tiles.backgroundColor) != 1 { throw NSError(domain:"pdf-tile-smoke",code:6) }
+    view.isDarkMode = true
+    if !tiles.layer.needsDisplay() { throw NSError(domain:"pdf-tile-smoke",code:7) }
+    let drawnPaper = CGFloat(render(scale: 4).min()!) / 255
+    if abs(paper(tiles.backgroundColor) - drawnPaper) > 0.01 { throw NSError(domain:"pdf-tile-smoke",code:8) }
+    print("Unchanged pages keep their tiles; undrawn tiles match the paper in light and dark")
   }
 }
